@@ -8,8 +8,11 @@ Everyone downloads + generates their own copies.
 ```
 data/
 ├── raw/          downloads (gitignored)
-│   ├── Posts.xml             296 MB — Stack Exchange "gaming" (Arqade) dump
-│   └── glove.6B.50d.txt      ~800 MB — Stanford GloVe vectors
+│   ├── gaming.stackexchange.com/     ← Arqade dump (already in place ✅)
+│   │   ├── Posts.xml                 303 MB — THE file the ETL reads (103,552 questions)
+│   │   ├── license.txt               CC BY-SA — keep it next to the data
+│   │   └── (Comments/Users/Votes/…   unused by our pipeline — safe to ignore or delete)
+│   └── glove.6B.50d.txt      ~800 MB — Stanford GloVe vectors (STILL NEEDED)
 ├── processed/    ETL output (gitignored)
 │   ├── corpus.jsonl          ~103K merged Q&A articles (Contract 1)
 │   ├── glove_50d.bin         400K×50 f32 matrix, L2-normalized
@@ -21,12 +24,12 @@ data/
 
 ## What to download
 
-1. **Posts.xml** — from the Stack Exchange data dump on archive.org
-   (`archive.org/download/stackexchange` — grab the `gaming.stackexchange.com` file;
-   the spec PDF lists a `stackexchange_20251231` mirror). Extract the `.7z`,
-   keep only `Posts.xml`. License: CC BY-SA 4.0 (attribution noted in proposal).
+1. **Posts.xml** — ✅ already at `raw/gaming.stackexchange.com/Posts.xml`.
+   (For teammates: archive.org `stackexchange` dump → `gaming.stackexchange.com.7z`
+   → extract; only `Posts.xml` is required. License: CC BY-SA 4.0.)
 2. **GloVe** — `nlp.stanford.edu/data/glove.6B.zip` → extract `glove.6B.50d.txt`
    (the 50-dimensional file only; we don't need the other sizes). License: PDDL 1.0.
+   *Not needed until semantic-search work in December — not a Nov 29 blocker.*
 3. **NUST data (bonus, optional)** — whatever the field visit provides; drop a
    converted JSONL/CSV in `raw/` and the ETL will merge it via `source: "nust"`.
    Don't commit it — may be redistribution-restricted.
