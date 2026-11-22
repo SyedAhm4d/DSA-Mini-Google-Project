@@ -1,0 +1,3 @@
+# Python ETL dependencies — install: pip install -r etl/requirements.txt
+orjson>=3.10,<4
+tqdm>=4.66,<5

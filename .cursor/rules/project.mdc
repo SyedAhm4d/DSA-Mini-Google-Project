@@ -1,0 +1,21 @@
+---
+description: DSA search engine — hard constraints, layer boundaries, agent rules
+alwaysApply: true
+---
+
+# DSA Search Engine — Cursor rules
+
+The full rules live in `AGENTS.md` (read it). Non-negotiables:
+
+- **No databases** for indexes (no SQLite/RocksDB/etc.) — custom binary files only.
+- **No LLMs/transformers** — semantic search = static GloVe vectors only.
+- Inverted index stays **on disk** in 64 barrel files; query via `seekg` offsets.
+- RAM ≤ 4 GB; autocomplete < 100 ms; 1-word < 500 ms; 5-word < 1.5 s.
+- Interface formats are fixed by `docs/CONTRACTS.md` — never change byte layouts,
+  corpus.jsonl fields, or API shapes without updating it in the same commit.
+- Ownership lanes: `etl/` = Alisha, `engine/` core = Ahmad, `engine/` api + `web/` = Rafay.
+  Don't edit outside the task's lane.
+- C++20, MSVC + MinGW clean, header-only deps vendored in `engine/third_party/`.
+  Python 3.10+ streaming-only (never load Posts.xml whole).
+- Never commit `data/` content, `*.bin`, `*.jsonl`, build output, or `node_modules`.
+- Write code the owner can explain line-by-line in a viva — clarity over cleverness.

@@ -1,0 +1,9 @@
+# Normalize line endings across Windows machines/editors
+* text=auto
+
+# Explicit binary types — never line-ending-convert these
+*.bin binary
+*.pdf binary
+*.7z binary
+*.png binary
+*.jpg binary

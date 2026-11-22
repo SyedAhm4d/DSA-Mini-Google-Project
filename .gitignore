@@ -1,0 +1,40 @@
+# ── Data & generated artifacts (NEVER commit — see data/README.md) ──
+data/raw/
+data/processed/
+data/index/
+*.bin
+*.jsonl
+*.7z
+Posts.xml
+glove*.txt
+
+# ── Build artifacts ──
+build/
+out/
+cmake-build-*/
+*.o
+*.obj
+*.exe
+*.dll
+*.lib
+*.pdb
+
+# ── Python ──
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# ── Node / web ──
+node_modules/
+web/dist/
+
+# ── Editors & OS (keep .cursor/ committed — it holds agent rules) ──
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ── Secrets ──
+.env
+*.local
