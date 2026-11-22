@@ -1,7 +1,7 @@
 # ── Data & generated artifacts (NEVER commit — see data/README.md) ──
 data/raw/
 data/processed/
-data/index/
+data/index*/
 *.bin
 *.jsonl
 *.7z
@@ -18,6 +18,10 @@ cmake-build-*/
 *.dll
 *.lib
 *.pdb
+# extension-less build outputs (Linux/WSL ELF binaries)
+/engine/indexer
+/engine/inspect
+/engine/engine
 
 # ── Python ──
 __pycache__/

@@ -19,9 +19,12 @@ endif()
 include_directories(${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/third_party)
 
 # ── Targets ──────────────────────────────────────────────────────────
-# Stub executable so the toolchain can be verified before real code lands.
+set(ENGINE_COMMON src/tokenizer.cpp src/lexicon.cpp src/index_files.cpp)
+
+add_executable(indexer src/indexer_main.cpp ${ENGINE_COMMON})
+add_executable(inspect src/inspect_main.cpp ${ENGINE_COMMON})
+
+# Stub kept for toolchain sanity checks; remove once real mains are stable.
 add_executable(engine src/main.cpp)
 
-# Planned targets (add src files as they are built):
-#   add_executable(indexer  src/indexer_main.cpp src/tokenizer.cpp src/lexicon.cpp ...)
-#   add_executable(server   src/server_main.cpp  src/query_engine.cpp src/delta_index.cpp ...)
+# Planned: add_executable(server src/server_main.cpp src/query_engine.cpp src/delta_index.cpp ${ENGINE_COMMON})
