@@ -49,7 +49,7 @@ Vocabulary table. `payload_count` = number of entries. Per entry (variable lengt
 | `word`     | utf8    | `word_len` bytes, no null terminator        |
 | `word_id`  | u32     | assigned sequentially at index time         |
 | `df`       | u32     | # documents containing the word             |
-| `barrel`   | u8      | = `word_id % 64`                            |
+| `barrel`   | u8      | = `word_id % N` (N = barrel count, 1–64)    |
 | `offset`   | u64     | byte offset of this word's segment in `barrels/barrel_{barrel:03}.bin` |
 | `seg_len`  | u32     | byte length of that segment                 |
 
@@ -64,7 +64,12 @@ doc_id: u32 · term_count: u32 · then term_count × {
 ```
 
 ### 2c. `data/index/barrels/barrel_000.bin … barrel_063.bin`
-Partitioned inverted index. A word's segment (pointed at by lexicon):
+Partitioned inverted index. **Partition count is a build-time parameter**
+(`indexer --barrels N`, N ∈ [1,64]); `N = 64` is the shipping configuration.
+The degenerate case `N = 1` produces a single `inverted.bin` instead of the
+`barrels/` directory — a monolithic inverted index IS a 1-barrel partition;
+segment layout is identical in both modes. A word's segment (pointed at by
+lexicon):
 
 ```
 word_id: u32 · posting_count: u32 · then posting_count × {

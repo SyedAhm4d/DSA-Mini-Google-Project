@@ -56,17 +56,20 @@ void print_stats(const fs::path& dir) {
 
     std::uint32_t bmin = ~0u, bmax = 0;
     std::uint64_t bsum = 0;
+    std::uint32_t non_empty = 0;
     for (std::uint32_t c : hist) {
+        if (!c) continue;
         bmin = std::min(bmin, c);
         bmax = std::max(bmax, c);
         bsum += c;
+        ++non_empty;
     }
 
     std::cout << "docs:            " << hm.payload_count << "\n"
               << "vocab (lexicon): " << lex.word_count << "\n"
-              << "barrel segments: " << bsum << " across " << kNumBarrels
-              << " barrels (min " << bmin << ", max " << bmax << ", avg "
-              << (kNumBarrels ? bsum / kNumBarrels : 0) << ")\n";
+              << "barrel segments: " << bsum << " across " << non_empty
+              << " partition file(s) (per-file min " << bmin << ", max "
+              << bmax << ")\n";
 
     std::cout << "top words by df:";
     for (std::size_t i = 0; i < std::min<std::size_t>(10, top.size()); ++i)
@@ -77,10 +80,15 @@ void print_stats(const fs::path& dir) {
                           "docs_text.bin"}) {
         std::cout << "  " << f << "  " << fs::file_size(dir / f) << " B\n";
     }
-    std::uint64_t barrel_bytes = 0;
-    for (const auto& e : fs::directory_iterator(dir / "barrels"))
-        barrel_bytes += e.file_size();
-    std::cout << "  barrels/ total " << barrel_bytes << " B\n";
+    if (fs::exists(dir / "inverted.bin")) {
+        std::cout << "  inverted.bin  " << fs::file_size(dir / "inverted.bin")
+                  << " B (monolithic layout)\n";
+    } else if (fs::exists(dir / "barrels")) {
+        std::uint64_t barrel_bytes = 0;
+        for (const auto& e : fs::directory_iterator(dir / "barrels"))
+            barrel_bytes += e.file_size();
+        std::cout << "  barrels/ total " << barrel_bytes << " B\n";
+    }
 }
 
 void dump_word(const fs::path& dir, const std::string& word) {
@@ -92,16 +100,21 @@ void dump_word(const fs::path& dir, const std::string& word) {
     }
     const LexiconEntry& e = it->second;
 
-    char name[48];
-    std::snprintf(name, sizeof(name), "barrel_%03u.bin", e.barrel);
+    fs::path seg_file;
+    if (fs::exists(dir / "inverted.bin")) {
+        seg_file = dir / "inverted.bin";          // monolithic layout
+    } else {
+        char name[48];
+        std::snprintf(name, sizeof(name), "barrel_%03u.bin", e.barrel);
+        seg_file = dir / "barrels" / name;
+    }
     std::uint32_t seg_word = 0;
-    auto postings = read_segment(dir / "barrels" / name, e.offset, e.seg_len,
-                                 &seg_word);
+    auto postings = read_segment(seg_file, e.offset, e.seg_len, &seg_word);
     if (seg_word != e.word_id)
         std::cout << "!! segment word_id mismatch\n";
 
     std::cout << "'" << word << "' -> word_id " << e.word_id << ", df " << e.df
-              << ", barrel " << int(e.barrel) << " @off " << e.offset
+              << ", " << seg_file.filename().string() << " @off " << e.offset
               << " (len " << e.seg_len << ")\n";
     const std::size_t show = std::min<std::size_t>(20, postings.size());
     for (std::size_t i = 0; i < show; ++i) {

@@ -50,12 +50,26 @@ std::uint32_t get_u32(const json& j, const char* key, std::uint32_t dflt = 0) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 3) {
-        std::cerr << "usage: indexer <corpus.jsonl> <out_dir>\n";
+    if (argc < 3 || argc > 5) {
+        std::cerr << "usage: indexer <corpus.jsonl> <out_dir> [--barrels N]\n"
+                     "  N=64 (default): partitioned index in barrels/barrel_*.bin\n"
+                     "  N=1           : monolithic index in inverted.bin\n";
         return 2;
     }
     const fs::path corpus_path = argv[1];
     const fs::path out_dir     = argv[2];
+
+    std::uint32_t n_barrels = dsa::kNumBarrels;
+    if (argc == 5 && std::string(argv[3]) == "--barrels") {
+        n_barrels = static_cast<std::uint32_t>(std::stoul(argv[4]));
+        if (n_barrels < 1 || n_barrels > dsa::kNumBarrels) {
+            std::cerr << "--barrels must be in [1, 64]\n";
+            return 2;
+        }
+    } else if (argc > 3) {
+        std::cerr << "usage: indexer <corpus.jsonl> <out_dir> [--barrels N]\n";
+        return 2;
+    }
 
     const auto t0 = std::chrono::steady_clock::now();
     std::ifstream corpus(corpus_path);
@@ -167,7 +181,7 @@ int main(int argc, char** argv) {
               << " ms\n";
 
     // ── Pass 3: sweep -> barrel segments + lexicon entries ────────────
-    dsa::BarrelWriter barrels(out_dir / "barrels");
+    dsa::BarrelWriter barrels(out_dir, n_barrels);
     std::vector<dsa::LexiconEntry> entries(lex.size());
 
     std::size_t i = 0;
@@ -181,7 +195,7 @@ int main(int argc, char** argv) {
             positions.data());
         entries[wid] = dsa::LexiconEntry{wid,
                                        static_cast<std::uint32_t>(j - i),
-                                       static_cast<std::uint8_t>(dsa::barrel_of(wid)),
+                                       static_cast<std::uint8_t>(wid % n_barrels),
                                        seg.offset, seg.length};
         i = j;
     }

@@ -73,9 +73,12 @@ private:
     void patch_count(std::ofstream& os);
 };
 
-// ── BarrelWriter — 64 barrel files ────────────────────────────────────
+// ── BarrelWriter — N partitioned inverted-index files ─────────────────
 // Each write_segment appends one word's posting list and reports where
 // it landed so the caller can fill the lexicon entry.
+// n_barrels > 1: writes out_dir/barrels/barrel_%03u.bin (the 64-barrel mode).
+// n_barrels == 1: writes a single out_dir/inverted.bin — the degenerate
+// case; a monolithic inverted index IS a 1-barrel partition.
 
 class BarrelWriter {
 public:
@@ -84,7 +87,8 @@ public:
         std::uint32_t length;
     };
 
-    explicit BarrelWriter(const std::filesystem::path& barrels_dir);
+    BarrelWriter(const std::filesystem::path& out_dir,
+                 std::uint32_t n_barrels = kNumBarrels);
     ~BarrelWriter();
 
     // postings must be ascending by doc_id (guaranteed by the sort).
@@ -97,6 +101,7 @@ public:
 private:
     std::vector<std::ofstream> files_;
     std::vector<std::uint32_t> seg_counts_;
+    std::uint32_t n_barrels_ = kNumBarrels;
     bool finalized_ = false;
 };
 

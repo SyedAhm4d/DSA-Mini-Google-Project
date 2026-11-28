@@ -85,11 +85,27 @@ void DocStoreWriter::write_doc(std::uint32_t doc_id, const DocInput& d,
 
 // ── BarrelWriter ──────────────────────────────────────────────────────
 
-BarrelWriter::BarrelWriter(const std::filesystem::path& barrels_dir) {
+BarrelWriter::BarrelWriter(const std::filesystem::path& out_dir,
+                           std::uint32_t n_barrels) {
+    if (n_barrels == 0 || n_barrels > kNumBarrels)
+        throw std::runtime_error("n_barrels must be in [1, 64]");
+    n_barrels_ = n_barrels;
+    files_.reserve(n_barrels_);
+    seg_counts_.assign(n_barrels_, 0);
+
+    if (n_barrels_ == 1) {
+        // Monolithic mode: the whole inverted index is one file.
+        std::ofstream os(out_dir / "inverted.bin",
+                         std::ios::binary | std::ios::trunc);
+        if (!os) throw std::runtime_error("cannot open inverted.bin");
+        write_pod(os, FileHeader{kMagicBarrel, kFormatVersion, 0});
+        files_.push_back(std::move(os));
+        return;
+    }
+
+    const std::filesystem::path barrels_dir = out_dir / "barrels";
     std::filesystem::create_directories(barrels_dir);
-    files_.reserve(kNumBarrels);
-    seg_counts_.assign(kNumBarrels, 0);
-    for (std::uint32_t i = 0; i < kNumBarrels; ++i) {
+    for (std::uint32_t i = 0; i < n_barrels_; ++i) {
         char name[32];
         std::snprintf(name, sizeof(name), "barrel_%03u.bin", i);
         std::ofstream os(barrels_dir / name,
@@ -108,7 +124,7 @@ BarrelWriter::SegRef
 BarrelWriter::write_segment(std::uint32_t word_id,
                             const BuildPosting* postings, std::uint32_t n,
                             const std::uint32_t* all_positions) {
-    const std::uint32_t b = barrel_of(word_id);
+    const std::uint32_t b = word_id % n_barrels_;
     std::ofstream& os = files_[b];
 
     const std::uint64_t offset =
@@ -133,7 +149,7 @@ BarrelWriter::write_segment(std::uint32_t word_id,
 
 void BarrelWriter::finalize() {
     if (finalized_) return;
-    for (std::uint32_t i = 0; i < kNumBarrels; ++i) {
+    for (std::uint32_t i = 0; i < n_barrels_; ++i) {
         files_[i].seekp(offsetof(FileHeader, payload_count));
         write_pod(files_[i], seg_counts_[i]);
         files_[i].flush();
