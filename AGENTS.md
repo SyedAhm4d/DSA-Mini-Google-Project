@@ -54,6 +54,26 @@ in the same commit and flagging it to the team.
 A task assigned to one lane must not rewrite files in another lane "to make it work" —
 report the cross-lane need instead.
 
+## Team routing (MANDATORY before starting work)
+
+Identify which member you are working with, then **read their lane briefing and
+docs/STATUS.md before touching anything**:
+
+| Member      | Lane files                              | You MUST read first                          |
+|-------------|-----------------------------------------|----------------------------------------------|
+| **Alisha**  | `etl/` only                             | `etl/AGENTS.md` + `docs/STATUS.md`           |
+| **Rafay**   | `engine/` api+ingest additions, `web/`  | `web/AGENTS.md` + `docs/STATUS.md`           |
+| **Ahmad**   | `engine/` core (indexer/query/formats)  | `docs/STATUS.md`                             |
+
+**Escalation rule**: if completing a task would require changing files in another
+member's lane, or changing a contract — **STOP and ask the team member via
+WhatsApp**. Never self-modify another lane's code or silently extend a contract.
+
+**Progress board**: `docs/STATUS.md` is the shared record of what's done and
+what's left. Read it at session start. When your lane lands a feature, update
+**only your own section** (status + date + commit). Never edit another member's
+section for them.
+
 ## Code style
 
 **C++** (`engine/`)
