@@ -3,6 +3,7 @@ import html
 import json
 import os
 import re
+import statistics
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
@@ -76,6 +77,7 @@ def main():
 
     written = 0
     skipped = 0
+    word_counts = []   # length of every document, to compute the median
     with open(OUTPUT, "w", encoding="utf-8") as out:
         for qid, q in questions.items():
             answer_texts = [text for aid, text in sorted(answers.get(qid, []))]
@@ -96,10 +98,18 @@ def main():
             }
             out.write(json.dumps(record, ensure_ascii=False) + "\n")
             written += 1
+            word_counts.append(len(body.split()))
 
     print("Documents written:", written)
     print("Skipped (empty body):", skipped)
     print("Saved to:", OUTPUT)
+    median = statistics.median(word_counts)
+    print("Median words per document:", median)
+    print("Mean words per document:", round(statistics.mean(word_counts), 1))
+    if median >= 100:
+        print("Median requirement (>= 100): PASSED")
+    else:
+        print("Median requirement (>= 100): FAILED")
 
 
 if __name__ == "__main__":
