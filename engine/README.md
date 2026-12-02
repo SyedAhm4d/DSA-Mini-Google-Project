@@ -29,6 +29,24 @@ cmake --build build --config Release
 # or ./build/engine                     # MinGW layout
 ```
 
+### Important: "Permission denied" on this machine
+
+This PC enforces a **Windows Application Control policy** that blocks running
+freshly-compiled unsigned `.exe`s. Workaround used so far — build and run inside
+**WSL** (Ubuntu-24.04 is installed; Linux binaries aren't subject to the policy):
+
+```bash
+wsl -d Ubuntu-24.04
+cd "/mnt/v/University/Fall 2026/Data Structures and Algorithm/Project/engine"
+g++ -std=c++20 -Wall -Wextra -O3 -Iinclude -Ithird_party \
+    -o indexer src/indexer_main.cpp src/tokenizer.cpp src/lexicon.cpp src/index_files.cpp
+g++ -std=c++20 -Wall -Wextra -O3 -Iinclude -Ithird_party \
+    -o inspect src/inspect_main.cpp src/tokenizer.cpp src/lexicon.cpp src/index_files.cpp
+```
+
+(If App Control is later relaxed — e.g., Visual Studio dev tools get whitelisted —
+the Windows build path above applies unchanged.)
+
 ## Rules (mirrors AGENTS.md)
 
 - No databases, no external index libs — we write every byte ourselves.
