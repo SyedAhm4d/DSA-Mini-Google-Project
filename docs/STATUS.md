@@ -44,6 +44,12 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 
 | Item | Status | Notes |
 |---|---|---|
+| ETL `build_corpus.py` (Posts.xml → corpus.jsonl, Contract 1) | ✅ Nov 29 | 103,552 docs (incl. 7,039 unanswered questions), median 184 words, mean 261.6. Branch `feature/etl` |
+| `pack_glove.py` (GloVe → binary for semantic search) | ⬜ | needed in December |
+| Trie autocomplete (top-5 suggestions, < 100 ms) | ⬜ | target Dec 6 |
+| Ranker: BM25 + metadata (score, views, recency) | ⬜ | waiting on `avgdl` from Ahmad |
+| Semantic query expansion (GloVe) | ⬜ | target Dec 16 |
+| NUST field-visit data in ETL (bonus) | ⬜ | if the data arrives |
 
 ## Rafay — API, ingestion & UI (`engine/` api additions + `web/`)
 
