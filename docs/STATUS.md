@@ -33,7 +33,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 | `--barrels N` flag (1 = `inverted.bin`) | ✅ Nov 29 | both layouts verified, commit `1e975fc` |
 | `inspect` read-back verifier | ✅ Nov 22 | stats / `--word` / `--doc` |
 | Test fixture (300 real docs) | ✅ Nov 22 | `engine/tools/make_fixture.py` |
-| `query` demo tool (lexicon → barrel seek → postings) | ⬜ | thin wrapper over `read_segment`; useful for Dec 6 demo |
+| `query` demo tool (lexicon → barrel seek → postings) | ✅ Dec 4 | `query_main.cpp` — selective segment loads + AND-intersect + bytes/files report |
 | Galloping multi-word intersection | ⬜ | next big piece — the actual multi-word search |
 | Query pipeline orchestrator | ⬜ | lookup → intersect → rank handoff to Alisha's ranker |
 | `server` boot (load lexicon/meta into RAM) | ⬜ | memory-budget proof lives here (target ~200 MB) |

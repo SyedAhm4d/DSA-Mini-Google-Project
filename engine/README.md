@@ -1,12 +1,16 @@
 # engine/ — C++ core (owners: Ahmad = indexer/query core · Rafay = API + ingest)
 
-The heart of the project. Two executables share the same code:
+The heart of the project. Three working executables share the same code:
 
 - **`indexer`** (offline): reads `data/processed/corpus.jsonl` → writes the five
-  binary artifacts in `data/index/` (lexicon, forward, 64 barrels, docs_meta, docs_text).
-- **`server`** (online): loads lexicon + trie + docs_meta + glove_50d.bin into RAM
-  (~200 MB), serves `/autocomplete` `/search` `/ingest` over HTTP, queries disk
-  barrels via `seekg` offsets, manages the delta index under `shared_mutex`.
+  binary artifacts in `data/index/` (lexicon, forward, N barrels, docs_meta, docs_text).
+  `--barrels N` selects the partition count (default 64; `1` = monolithic `inverted.bin`).
+- **`inspect`**: reads the binary files back for verification (stats, `--word`, `--doc`).
+- **`query`** (the barrels demo): `query <index_dir> word...` → lexicon resolves each
+  term's (barrel file, offset, length) → `seekg`-reads ONLY those segments →
+  AND-intersects postings. Prints exactly which files were touched and bytes read
+  vs. total index size — the "efficiently load relevant barrels" evidence.
+- **`server`** (planned): will reuse the same read path under HTTP.
 
 ## Layout
 
@@ -42,6 +46,8 @@ g++ -std=c++20 -Wall -Wextra -O3 -Iinclude -Ithird_party \
     -o indexer src/indexer_main.cpp src/tokenizer.cpp src/lexicon.cpp src/index_files.cpp
 g++ -std=c++20 -Wall -Wextra -O3 -Iinclude -Ithird_party \
     -o inspect src/inspect_main.cpp src/tokenizer.cpp src/lexicon.cpp src/index_files.cpp
+g++ -std=c++20 -Wall -Wextra -O3 -Iinclude -Ithird_party \
+    -o query src/query_main.cpp src/tokenizer.cpp src/lexicon.cpp src/index_files.cpp
 ```
 
 (If App Control is later relaxed — e.g., Visual Studio dev tools get whitelisted —
