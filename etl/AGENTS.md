@@ -56,6 +56,37 @@ This is the provisional structure, ask her if she wants to go with it or if she 
 - CONTRACTS.md is frozen — if the schema seems wrong, flag it to Alisha instead
   of "fixing" the output format.
 
+## Ranker interface (team-agreed shape — read BEFORE writing the ranker)
+
+When you build the BM25 + metadata ranker, it plugs into Ahmad's query
+engine through THIS seam (agreed Dec 5 — if you want a different shape,
+raise it with Ahmad on WhatsApp before writing code, don't just change it):
+
+```cpp
+// engine/include/ranker.hpp (YOUR new file — new files only in engine/)
+struct TermStat {                       // one matched query term in a doc
+    std::uint32_t word_id;
+    std::uint32_t tf;                   // term freq in THIS doc
+    std::uint32_t df;                   // docs containing the term
+};
+
+// Called once per candidate doc; return the relevance score.
+// The engine loops candidates, calls this, and sorts by the result —
+// you write only the scoring math.
+double dsa_rank_doc(const std::vector<TermStat>& terms,
+                    const DocMeta& meta,        // doc_len, score, views, timestamp
+                    double avgdl,               // from stats.bin (Contract 2 §2g)
+                    std::uint32_t n_docs);      // total docs (for idf)
+```
+
+- Your ranker is NEW files: `engine/include/ranker.hpp` +
+  `engine/src/ranker.cpp`. Never modify existing engine files.
+- `DocMeta` lives in `engine/include/formats.hpp` (read it — fields are
+  score, views, timestamp, doc_len, src_flag).
+- Corpus stats come from `stats.bin` — Contract 2 §2g (v0.2).
+- BM25 + metadata blend: score/views/timestamp are already in DocMeta;
+  normalize per your own design — keep it explainable for the viva.
+
 ## Working protocol (important — Alisha is learning agentic coding)
 
 - **Implement ONLY what she asks for.** Do not scaffold extra files, refactor

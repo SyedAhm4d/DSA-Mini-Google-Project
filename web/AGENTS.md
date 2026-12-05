@@ -39,6 +39,20 @@ same directory, different files. The read-path functions above already exist:
 If an existing engine file seems to need a change → tell Rafay; he raises it
 with Ahmad on **WhatsApp**. You do not edit it.
 
+## server_main split (agreed Dec 5)
+
+`server_main.cpp` is YOURS — it glues your HTTP layer to Ahmad's engine:
+
+- `dsa::Engine` (see `../engine/include/query_engine.hpp`) is created ONCE at
+  startup: `Engine engine(index_dir)` — it holds the lexicon + layout and
+  answers `engine.query(hard_terms, soft_terms)` → `QueryReport` (docs with
+  tf_sum/hard flags + bytes-read evidence). Doc text/meta via
+  `engine.doc_meta()` / `engine.doc_text()`.
+- Your routes map 1:1 to Contract 3: `/search` → `engine.query`,
+  `/autocomplete` → Alisha's trie, `/ingest` → your delta index.
+- Everything BEHIND `Engine` (lexicon, barrels, intersection, ranking inputs)
+  is Ahmad's — call it, don't reimplement. Everything over HTTP/JSON is yours.
+
 ## Hard rules
 
 - API shapes = Contract 3 exactly (`/autocomplete` ≤5 suggestions,

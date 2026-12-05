@@ -1,6 +1,6 @@
 # CONTRACTS.md — interface source of truth
 
-**Status: DRAFT v0.1 — team must ratify before index coding starts.**
+**Status: v0.2 — adds `stats.bin` (§2g), Dec 5.**
 
 This file defines the three boundaries between our layers. If it's not written here,
 it doesn't exist. Change a contract → update this file in the **same commit**, bump
@@ -103,6 +103,19 @@ Located via `text_off`/`text_len` from docs_meta. Only read for top-10 snippets.
 `payload_count` = vocab size V (400,000). Layout: `dim: u32` immediately after header
 (=50), then `V × dim × f32` row-major, **each row L2-normalized to unit length**.
 Vocab file `glove_50d.vocab`: one word per line, line `i` = matrix row `i`.
+
+### 2g. `data/index/stats.bin` *(added v0.2)*
+Corpus-wide statistics for ranking, written by the indexer at index time.
+`payload_count` = 1 (single stats record).
+
+| Field          | Type |                                                         |
+|----------------|------|---------------------------------------------------------|
+| `doc_count`    | u32  | = `payload_count` of docs_meta.bin                      |
+| `total_tokens` | u64  | sum of `doc_len` over all docs                          |
+| `avgdl`        | f64  | average doc length = `total_tokens / doc_count` — the BM25 length-normalization constant |
+
+Required by the BM25 ranker. Absent in indexes built before v0.2 —
+readers should treat a missing file as "reindex needed", not crash.
 
 ---
 
