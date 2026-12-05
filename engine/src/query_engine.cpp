@@ -1,0 +1,179 @@
+// query_engine.cpp — see query_engine.hpp for the contract.
+#include "query_engine.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace fs = std::filesystem;
+using Clock = std::chrono::steady_clock;
+
+namespace dsa {
+namespace {
+
+// One term resolved through the lexicon with its segment already read.
+struct TermSeg {
+    std::string word;
+    LexiconEntry entry;
+    std::vector<Posting> postings;
+    double read_ms = 0.0;
+};
+
+// ── Galloping search ──────────────────────────────────────────────────
+// First index >= lo where v[i].doc_id >= target (v.size() if none).
+// Instead of binary-searching the whole list, we take exponentially
+// growing steps from `lo` (probe +1, +2, +4, +8, ...) until we bracket
+// the target, then lower_bound only that window. Because successive
+// probes start from the previous cursor, a sparse candidate list skips
+// a dense one in O(log gap) per step instead of O(log N) every time.
+std::size_t gallop(const std::vector<Posting>& v, std::size_t lo,
+                   std::uint32_t target) {
+    if (lo >= v.size() || v[lo].doc_id >= target) return lo;
+    std::size_t step = 1, hi = lo + 1;
+    while (hi < v.size() && v[hi].doc_id < target) {
+        lo = hi;
+        hi += step;
+        step <<= 1;
+    }
+    if (hi > v.size()) hi = v.size();
+    return static_cast<std::size_t>(std::lower_bound(
+        v.begin() + static_cast<std::ptrdiff_t>(lo + 1),
+        v.begin() + static_cast<std::ptrdiff_t>(hi), target,
+        [](const Posting& p, std::uint32_t id) { return p.doc_id < id; }) -
+        v.begin());
+}
+
+// ── AND-intersection over loaded segments ─────────────────────────────
+// The shortest posting list drives; every other list is gallop-probed
+// from a forward-moving cursor (lists are doc_id-sorted on disk, so a
+// cursor never needs to look back). When any list exhausts, no further
+// candidate can match — early exit.
+std::vector<DocResult> intersect_and(std::vector<TermSeg>& terms) {
+    std::size_t shortest = 0;
+    for (std::size_t i = 1; i < terms.size(); ++i)
+        if (terms[i].postings.size() < terms[shortest].postings.size())
+            shortest = i;
+
+    std::vector<std::size_t> cursor(terms.size(), 0);
+    std::vector<DocResult> out;
+    for (const Posting& cand : terms[shortest].postings) {
+        bool in_all = true;
+        std::uint32_t tf_sum = cand.tf;
+        for (std::size_t i = 0; i < terms.size(); ++i) {
+            if (i == shortest) continue;
+            const std::vector<Posting>& v = terms[i].postings;
+            std::size_t pos = gallop(v, cursor[i], cand.doc_id);
+            cursor[i] = pos;
+            if (pos == v.size()) return out;      // list exhausted: done
+            if (v[pos].doc_id != cand.doc_id) { in_all = false; break; }
+            tf_sum += v[pos].tf;
+        }
+        if (in_all) out.push_back({cand.doc_id, tf_sum, true});
+    }
+    return out;
+}
+
+}  // namespace
+
+Engine::Engine(const fs::path& index_dir) : dir_(index_dir) {
+    lex_ = LexiconMap::load((dir_ / "lexicon.bin").string());
+    monolithic_ = fs::exists(dir_ / "inverted.bin");
+    if (monolithic_) {
+        index_bytes_ = fs::file_size(dir_ / "inverted.bin");
+    } else {
+        for (const auto& f : fs::directory_iterator(dir_ / "barrels"))
+            index_bytes_ += f.file_size();
+    }
+}
+
+fs::path Engine::segment_file(const LexiconEntry& e) const {
+    if (monolithic_) return dir_ / "inverted.bin";
+    char name[48];
+    std::snprintf(name, sizeof(name), "barrel_%03u.bin", e.barrel);
+    return dir_ / "barrels" / name;
+}
+
+DocMeta Engine::doc_meta(std::uint32_t doc_id) const {
+    return read_doc_meta(dir_ / "docs_meta.bin", doc_id);
+}
+
+std::string Engine::doc_text(const DocMeta& m) const {
+    return read_doc_text(dir_ / "docs_text.bin", m);
+}
+
+QueryReport Engine::query(const std::vector<std::string>& hard_terms,
+                          const std::vector<std::string>& soft_terms) {
+    QueryReport rep;
+    rep.index_bytes = index_bytes_;
+
+    // Resolve every unique term to exactly one on-disk segment and read it.
+    std::unordered_set<std::string> seen;
+    std::vector<TermSeg> hard, soft;
+    std::unordered_map<std::string, std::string> file_of;
+    auto load = [&](const std::vector<std::string>& terms,
+                    std::vector<TermSeg>& dst) {
+        for (const std::string& w : terms) {
+            if (!seen.insert(w).second) continue;          // dedupe across lists
+            auto it = lex_.by_word.find(w);
+            if (it == lex_.by_word.end()) { rep.missing.push_back(w); continue; }
+            TermSeg seg{w, it->second, {}, 0.0};
+            fs::path file = segment_file(seg.entry);
+            const auto t0 = Clock::now();
+            seg.postings = read_segment(file, seg.entry.offset, seg.entry.seg_len);
+            seg.read_ms = std::chrono::duration<double, std::milli>(
+                              Clock::now() - t0).count();
+            rep.bytes_read += seg.entry.seg_len;
+            rep.read_ms += seg.read_ms;
+            rep.loaded.push_back({w, file.filename().string(),
+                                  seg.entry.word_id, seg.entry.df,
+                                  seg.entry.offset, seg.entry.seg_len,
+                                  seg.read_ms});
+            file_of[file.filename().string()] = "";
+            dst.push_back(std::move(seg));
+        }
+    };
+    load(hard_terms, hard);
+    load(soft_terms, soft);
+    rep.files_touched = static_cast<std::uint32_t>(file_of.size());
+
+    // Any missing HARD term kills the AND — soft terms still apply.
+    std::unordered_map<std::uint32_t, DocResult> by_doc;
+    const bool hard_failed = std::any_of(
+        hard_terms.begin(), hard_terms.end(),
+        [&](const std::string& w) {
+            return std::find(rep.missing.begin(), rep.missing.end(), w) !=
+                   rep.missing.end();
+        });
+
+    if (!hard.empty() && !hard_failed) {
+        for (DocResult& r : intersect_and(hard))
+            by_doc.emplace(r.doc_id, r);
+    }
+
+    // Soft terms union in: boost docs that already matched, or enter as
+    // hard=false candidates (expansion hits rank under the real terms).
+    for (TermSeg& t : soft) {
+        for (const Posting& p : t.postings) {
+            auto it = by_doc.find(p.doc_id);
+            if (it != by_doc.end()) {
+                it->second.tf_sum += p.tf;
+            } else {
+                by_doc.emplace(p.doc_id, DocResult{p.doc_id, p.tf, false});
+            }
+        }
+    }
+
+    rep.docs.reserve(by_doc.size());
+    for (auto& [id, r] : by_doc) rep.docs.push_back(r);
+    std::sort(rep.docs.begin(), rep.docs.end(), [](const DocResult& a,
+                                                   const DocResult& b) {
+        if (a.hard != b.hard) return a.hard > b.hard;   // real matches first
+        if (a.tf_sum != b.tf_sum) return a.tf_sum > b.tf_sum;
+        return a.doc_id < b.doc_id;
+    });
+    return rep;
+}
+
+}  // namespace dsa

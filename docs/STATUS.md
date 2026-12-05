@@ -34,8 +34,9 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 | `inspect` read-back verifier | ✅ Nov 22 | stats / `--word` / `--doc` |
 | Test fixture (300 real docs) | ✅ Nov 22 | `engine/tools/make_fixture.py` |
 | `query` demo tool (lexicon → barrel seek → postings) | ✅ Dec 4 | `query_main.cpp` — selective segment loads + AND-intersect + bytes/files report |
-| Galloping multi-word intersection | ⬜ | next big piece — the actual multi-word search |
-| Query pipeline orchestrator | ⬜ | lookup → intersect → rank handoff to Alisha's ranker |
+| Galloping multi-word intersection | ✅ Dec 5 | exponential-probe `gallop()` in query_engine.cpp — verified 3-way AND on 103K corpus |
+| `query_engine` module (reusable Engine API) | ✅ Dec 5 | extracted from query_main — CLI + future server share it; soft/expansion union merging built in |
+| Query pipeline orchestrator | 🟡 | lookup → intersect ✅; rank handoff waits on scoring-interface agreement with Alisha |
 | `server` boot (load lexicon/meta into RAM) | ⬜ | memory-budget proof lives here (target ~200 MB) |
 | avgdl + stats persistence for BM25 | ⬜ | small contract addition needed |
 | Perf validation vs spec targets | ⬜ | <500 ms / <1.5 s / ≤4 GB measurements |
