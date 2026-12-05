@@ -203,11 +203,25 @@ int main(int argc, char** argv) {
     docs.finalize();
     lex.write_file((out_dir / "lexicon.bin").string(), entries);
 
+    // stats.bin (Contract 2 §2g): corpus constants for the BM25 ranker.
+    {
+        const double avgdl =
+            st.docs ? static_cast<double>(st.tokens) / st.docs : 0.0;
+        std::ofstream sf(out_dir / "stats.bin", std::ios::binary);
+        dsa::FileHeader h{dsa::kMagicStats, dsa::kFormatVersion, 1};
+        dsa::write_pod(sf, h);
+        dsa::write_pod(sf, static_cast<std::uint32_t>(st.docs));
+        dsa::write_pod(sf, st.tokens);
+        dsa::write_pod(sf, avgdl);
+    }
+
     const auto t3 = std::chrono::steady_clock::now();
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(t3 - t0)
                         .count();
     std::cout << "indexed " << st.docs << " docs | vocab " << lex.size()
               << " | postings " << st.term_instances << " | positions "
-              << st.positions << " | " << ms << " ms total\n";
+              << st.positions << " | avgdl "
+              << (st.docs ? static_cast<double>(st.tokens) / st.docs : 0.0)
+              << " | " << ms << " ms total\n";
     return 0;
 }

@@ -64,6 +64,10 @@ public:
     DocMeta doc_meta(std::uint32_t doc_id) const;
     std::string doc_text(const DocMeta& m) const;
 
+    // Corpus stats for ranking (Contract 2 §2g). nullptr on pre-v0.2
+    // indexes that predate stats.bin — callers treat it as "no stats".
+    const StatsRec* stats() const { return has_stats_ ? &stats_ : nullptr; }
+
     const std::filesystem::path& dir() const { return dir_; }
 
 private:
@@ -71,6 +75,8 @@ private:
     LexiconMap lex_;
     std::uint64_t index_bytes_ = 0;
     bool monolithic_ = false;
+    StatsRec stats_{};
+    bool has_stats_ = false;
 
     std::filesystem::path segment_file(const LexiconEntry& e) const;
 };

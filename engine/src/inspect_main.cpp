@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -75,6 +76,24 @@ void print_stats(const fs::path& dir) {
     for (std::size_t i = 0; i < std::min<std::size_t>(10, top.size()); ++i)
         std::cout << "  " << top[i].second << "=" << top[i].first;
     std::cout << "\n";
+
+    if (fs::exists(dir / "stats.bin")) {
+        std::ifstream sf(dir / "stats.bin", std::ios::binary);
+        FileHeader hs = read_header(sf, kMagicStats, "stats");
+        StatsRec rec{};
+        sf.read(reinterpret_cast<char*>(&rec.doc_count),     4);
+        sf.read(reinterpret_cast<char*>(&rec.total_tokens),  8);
+        sf.read(reinterpret_cast<char*>(&rec.avgdl),         8);
+        if (!sf) throw std::runtime_error("stats.bin: truncated record");
+        std::cout << "stats:           doc_count=" << rec.doc_count
+                  << "  total_tokens=" << rec.total_tokens
+                  << "  avgdl=" << rec.avgdl
+                  << (hs.payload_count != 1 ? "  (!! payload_count != 1)" : "")
+                  << "\n";
+    } else {
+        std::cout << "stats:           stats.bin missing (pre-v0.2 index — "
+                     "reindex needed)\n";
+    }
 
     for (const char* f : {"lexicon.bin", "forward.bin", "docs_meta.bin",
                           "docs_text.bin"}) {

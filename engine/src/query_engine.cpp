@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <fstream>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -85,6 +86,17 @@ Engine::Engine(const fs::path& index_dir) : dir_(index_dir) {
     } else {
         for (const auto& f : fs::directory_iterator(dir_ / "barrels"))
             index_bytes_ += f.file_size();
+    }
+
+    // stats.bin (v0.2+): field-wise read — the on-disk record is 20 bytes
+    // while the struct is padded in memory.
+    if (fs::exists(dir_ / "stats.bin")) {
+        std::ifstream sf(dir_ / "stats.bin", std::ios::binary);
+        (void)read_header(sf, kMagicStats, "stats");
+        sf.read(reinterpret_cast<char*>(&stats_.doc_count),    4);
+        sf.read(reinterpret_cast<char*>(&stats_.total_tokens), 8);
+        sf.read(reinterpret_cast<char*>(&stats_.avgdl),        8);
+        has_stats_ = static_cast<bool>(sf);
     }
 }
 

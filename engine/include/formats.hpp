@@ -29,6 +29,7 @@ constexpr std::uint32_t kMagicBarrel  = tag4('D', 'S', 'A', 'B');
 constexpr std::uint32_t kMagicMeta    = tag4('D', 'S', 'A', 'M');
 constexpr std::uint32_t kMagicText    = tag4('D', 'S', 'A', 'T');
 constexpr std::uint32_t kMagicGlove   = tag4('D', 'S', 'A', 'G');
+constexpr std::uint32_t kMagicStats   = tag4('D', 'S', 'A', 'S');
 
 struct FileHeader {
     std::uint32_t magic;
@@ -93,6 +94,17 @@ constexpr std::uint32_t kNumBarrels = 64;
 constexpr std::uint32_t barrel_of(std::uint32_t word_id) {
     return word_id % kNumBarrels;
 }
+
+// ── stats.bin — one record after the 12-byte header (payload_count=1) ───
+// Corpus-wide constants the BM25 ranker needs (Contract 2 §2g, v0.2).
+// On disk the fields serialize in order as 20 bytes; the in-memory struct
+// is padded, so read/write it FIELD-WISE (write_pod per field), never as
+// a raw struct blob.
+struct StatsRec {
+    std::uint32_t doc_count;
+    std::uint64_t total_tokens;
+    double        avgdl;   // = total_tokens / doc_count
+};
 
 // ── Little-endian write helpers ───────────────────────────────────────
 // x86/ARM Windows targets are little-endian, so a plain write of a

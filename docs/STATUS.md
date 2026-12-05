@@ -38,7 +38,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 | `query_engine` module (reusable Engine API) | ✅ Dec 5 | extracted from query_main — CLI + future server share it; soft/expansion union merging built in |
 | Query pipeline orchestrator | 🟡 | lookup → intersect ✅; rank handoff waits on scoring-interface agreement with Alisha |
 | `server` boot (load lexicon/meta into RAM) | ⬜ | memory-budget proof lives here (target ~200 MB) |
-| avgdl + stats persistence for BM25 | ⬜ | small contract addition needed |
+| avgdl + stats persistence for BM25 | ✅ Dec 6 | `stats.bin` per Contract 2 §2g v0.2; indexer writes, inspect+Engine read |
 | Perf validation vs spec targets | ⬜ | <500 ms / <1.5 s / ≤4 GB measurements |
 
 ## Alisha — ETL, trie & ranking (`etl/` + ranker/trie in `engine/`)
