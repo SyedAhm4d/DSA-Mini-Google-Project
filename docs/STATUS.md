@@ -15,7 +15,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 |---|---|---|
 | Proposal | Nov 15 | 📦 submitted |
 | Lexicon + forward + inverted index | Nov 29 | ✅ code ready — `assignment3.zip` packaged |
-| Barrels (divide + load) | Dec 6 | ✅ code ready — `read_segment` does selective loading; thin `query` demo tool still useful to add |
+| Barrels (divide + load) | Dec 6 | 📦 packaged — `submission_barrels.zip` (divide + selective-load `query` demo) |
 | Complete submission | Dec 16 | ⬜ |
 | Presentation & viva | Dec 18 | ⬜ |
 
@@ -36,8 +36,8 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 | `query` demo tool (lexicon → barrel seek → postings) | ✅ Dec 4 | `query_main.cpp` — selective segment loads + AND-intersect + bytes/files report |
 | Galloping multi-word intersection | ✅ Dec 5 | exponential-probe `gallop()` in query_engine.cpp — verified 3-way AND on 103K corpus |
 | `query_engine` module (reusable Engine API) | ✅ Dec 5 | extracted from query_main — CLI + future server share it; soft/expansion union merging built in |
-| Query pipeline orchestrator | 🟡 | lookup → intersect ✅; rank handoff waits on scoring-interface agreement with Alisha |
-| `server` boot (load lexicon/meta into RAM) | ⬜ | memory-budget proof lives here (target ~200 MB) |
+| Query pipeline orchestrator | 🟡 | Engine API + intersect + soft-union done; rank call awaits Alisha's `dsa_rank_doc` |
+| `server` boot (load lexicon/meta into RAM) | ⬜ | Rafay's `server_main` over `dsa::Engine` — my side ready; memory-budget proof lives there |
 | avgdl + stats persistence for BM25 | ✅ Dec 6 | `stats.bin` per Contract 2 §2g v0.2; indexer writes, inspect+Engine read |
 | Snippet extraction (`<mark>` highlights) | ✅ Dec 6 | `snippets.*` — word-bounded matching, best-window picking, Contract 3 |
 | Perf validation vs spec targets | ✅ Dec 6 | `docs/perf.md` — 1-word 1.6–71.9 ms, 5-word 23–75 ms; RAM measured at server run |
@@ -63,9 +63,13 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 
 ## Coordination notes
 
-- **Blocked on Alisha**: real `corpus.jsonl` for full-corpus indexing (fixture
-  covers dev/testing meanwhile).
-- **Blocked on Ahmad**: `avgdl` persistence — Alisha's ranker needs it.
+- **Resolved**: Alisha's `corpus.jsonl` merged (103,552 docs, median 184w);
+  full index built + perf-validated (docs/perf.md).
+- **Resolved**: `stats.bin` shipped (Contract v0.2) — Alisha's ranker unblocked;
+  agreed signature `dsa_rank_doc()` documented in `etl/AGENTS.md`.
+- **Waiting on Alisha**: `dsa_rank_doc` ranker, trie autocomplete, `pack_glove.py`.
+- **Waiting on Rafay**: `server_main.cpp` (his file per Dec-5 split — calls
+  `dsa::Engine`), delta index, `/ingest`, React UI. `web/AGENTS.md` has the spec.
 - **Rafay ↔ Ahmad**: engine/ is shared — Rafay adds NEW files only, never edits
   existing ones.
 - **Cross-lane changes**: ask the member on WhatsApp — never self-modify.
