@@ -17,6 +17,7 @@
 
 #include "index_files.hpp"
 #include "query_engine.hpp"
+#include "snippets.hpp"
 #include "tokenizer.hpp"
 
 namespace fs = std::filesystem;
@@ -79,14 +80,17 @@ int main(int argc, char** argv) {
 
         std::cout << "matched docs: " << rep.docs.size() << "\n";
         const std::size_t show = std::min<std::size_t>(10, rep.docs.size());
+        std::vector<std::string> mark_terms = hard;
+        mark_terms.insert(mark_terms.end(), soft.begin(), soft.end());
         for (std::size_t i = 0; i < show; ++i) {
             const DocResult& r = rep.docs[i];
             DocMeta m = engine.doc_meta(r.doc_id);
             std::string text = engine.doc_text(m);
             std::printf("  doc %-6u tf_sum=%-3u %s score=%-4d views=%-7u  %s\n",
                         r.doc_id, r.tf_sum, r.hard ? "hard" : "soft",
-                        m.score, m.views,
-                        text.substr(0, text.find('\n')).substr(0, 70).c_str());
+                        m.score, m.views, doc_title(text).c_str());
+            std::printf("      %s\n",
+                        make_snippet(text, mark_terms, 200).c_str());
         }
     } catch (const std::exception& e) {
         std::cerr << "query: " << e.what() << "\n";

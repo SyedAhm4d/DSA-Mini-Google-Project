@@ -39,6 +39,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 | Query pipeline orchestrator | 🟡 | lookup → intersect ✅; rank handoff waits on scoring-interface agreement with Alisha |
 | `server` boot (load lexicon/meta into RAM) | ⬜ | memory-budget proof lives here (target ~200 MB) |
 | avgdl + stats persistence for BM25 | ✅ Dec 6 | `stats.bin` per Contract 2 §2g v0.2; indexer writes, inspect+Engine read |
+| Snippet extraction (`<mark>` highlights) | ✅ Dec 6 | `snippets.*` — word-bounded matching, best-window picking, Contract 3 |
 | Perf validation vs spec targets | ⬜ | <500 ms / <1.5 s / ≤4 GB measurements |
 
 ## Alisha — ETL, trie & ranking (`etl/` + ranker/trie in `engine/`)
