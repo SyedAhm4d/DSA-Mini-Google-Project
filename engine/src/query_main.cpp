@@ -8,6 +8,7 @@
 // files-touched / bytes-read summary — the "efficiently load relevant
 // barrels" evidence — and the top docs by crude tf_sum.
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -63,8 +64,15 @@ int main(int argc, char** argv) {
     }
 
     try {
+        const auto t0 = std::chrono::steady_clock::now();
         Engine engine(dir);
+        const auto t1 = std::chrono::steady_clock::now();
         QueryReport rep = engine.query(hard, soft);
+        const auto t2 = std::chrono::steady_clock::now();
+        std::printf("engine open (lexicon+layout): %.1f ms | "
+                    "query exec (reads+intersect): %.1f ms\n",
+                    std::chrono::duration<double, std::milli>(t1 - t0).count(),
+                    std::chrono::duration<double, std::milli>(t2 - t1).count());
 
         for (const LoadedTerm& t : rep.loaded)
             std::printf("  '%s'  wid=%u  df=%u  %s @%llu (%u B)  %.3f ms\n",
