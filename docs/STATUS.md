@@ -48,7 +48,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 |---|---|---|
 | ETL `build_corpus.py` (Posts.xml → corpus.jsonl, Contract 1) | ✅ Nov 29 | 103,552 docs (incl. 7,039 unanswered questions), median 184 words, mean 261.6. Branch `feature/etl` |
 | `pack_glove.py` (GloVe → binary for semantic search) | ⬜ | needed in December |
-| Trie autocomplete (top-5 suggestions, < 100 ms) | ⬜ | target Dec 6 |
+| Trie autocomplete (top-5 suggestions, < 100 ms) | ✅ Dec 5 | `engine/include/trie.hpp`, `engine/src/trie.cpp`; test tool `autocomplete_main.cpp`. 190,142 words, 606,231 nodes, built in ~1.2 s; lookup ~0.016 ms. Branch `feature/trie` |
 | Ranker: BM25 + metadata (score, views, recency) | ⬜ | waiting on `avgdl` from Ahmad |
 | Semantic query expansion (GloVe) | ⬜ | target Dec 16 |
 | NUST field-visit data in ETL (bonus) | ⬜ | if the data arrives |
