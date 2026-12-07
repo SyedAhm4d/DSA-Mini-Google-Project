@@ -32,10 +32,10 @@ Each layer in the technology stack has a strict boundary of responsibility so th
     * Holds the **Compressed Radix Trie** (with top-5 completions cached per node for $< 1\text{ ms}$ autocomplete), the **Lexicon hash map**, the **GloVe matrix**, and the **`docs_meta` array** in RAM (~193.4 MB total).
     * Uses `seekg` to read **only the specific disk barrels** needed for a query, intersects multi-word posting lists using **Galloping (Exponential) Search**, ranks candidates via **BM25 + metadata weights** inside a **Min-Heap ($K=50$)**, and manages live document additions through an in-memory **Delta Index** protected by `std::shared_mutex`.
 
-### Layer 4: Backend REST API — Crow + `nlohmann/json`
+### Layer 4: Backend REST API — `cpp-httplib` + `nlohmann/json`
 * **What it handles:** Network communication between the browser and the C++ engine.
 * **How it works:**
-  * Crow is embedded directly inside the C++ executable as a multi-threaded HTTP server—meaning there is **no separate Python/Node backend** and **zero inter-process communication (IPC) overhead**.
+  * `cpp-httplib` is embedded directly inside the C++ executable as a multi-threaded HTTP server—meaning there is **no separate Python/Node backend** and **zero inter-process communication (IPC) overhead**.
   * Exposes three JSON endpoints using `nlohmann/json`:
     * `GET /autocomplete?q=...` $\rightarrow$ queries the in-memory Radix Trie and returns 3–5 prefix suggestions.
     * `GET /search?q=...&page=...` $\rightarrow$ triggers GloVe expansion, barrel disk seeks, BM25 ranking, and returns paginated JSON results with highlighted snippets.
@@ -58,14 +58,14 @@ Each layer in the technology stack has a strict boundary of responsibility so th
 3. **C++ Indexing:** `corpus.jsonl` $\xrightarrow{\text{C++ Indexer}}$ `lexicon.bin` + `forward.bin` + `64 barrel files` + `docs_meta.bin` + `docs_text.bin`.
 
 ### Phase B: Server Boot Sequence
-1. The compiled C++ Crow server starts up.
+1. The compiled C++ `cpp-httplib` server starts up.
 2. It loads `lexicon.bin` into RAM, constructs the **Compressed Radix Trie**, loads `docs_meta.bin` into a contiguous `std::vector`, and maps `glove_50d.bin` into RAM (~193.4 MB total footprint).
 3. The 64 barrel files and `docs_text.bin` remain closed on disk until queried.
 
 ### Phase C: Live User Search Flow
 1. **Typing:** User types `"dark soul"` $\rightarrow$ React debounces (`30 ms`) $\rightarrow$ `GET /autocomplete?q=dark+soul` $\rightarrow$ C++ Radix Trie returns `["dark souls", "dark souls 3", "dark souls remastered"]` in **$< 1\text{ ms}$**.
 2. **Searching:** User submits query $\rightarrow$ `GET /search?q=dark+souls+boss`:
-   * **Step 1 (Lock & Expand):** Crow worker acquires a `std::shared_lock` (read lock) and queries `glove_50d.bin` for semantic neighbors (e.g., `boss` $\rightarrow$ `enemy`, `fight`).
+   * **Step 1 (Lock & Expand):** `cpp-httplib` worker acquires a `std::shared_lock` (read lock) and queries `glove_50d.bin` for semantic neighbors (e.g., `boss` $\rightarrow$ `enemy`, `fight`).
    * **Step 2 (Barrel Seek):** Lexicon resolves each `word_id` to its `barrel_id` (`word_id % 64`) and byte offset; C++ seeks into only those specific barrel files on disk to read sorted posting lists (plus any matching postings in the RAM Delta Index).
    * **Step 3 (Merge & Rank):** Galloping search intersects/unions the posting lists, computes **BM25 + Title Boost + Score/Date metadata weights**, and pushes candidates into a **Min-Heap ($K=50$)**.
    * **Step 4 (Snippet & Respond):** C++ reads raw text from `docs_text.bin` for only the top 10 results on the requested page, serializes via `nlohmann/json`, and React renders the result cards in **~25–80 ms total**.
