@@ -1,7 +1,7 @@
 # third_party/ — vendored header-only dependencies
 
-Drop these single headers here when the server work starts. Header-only = nothing
-to install, works identically on MSVC and MinGW.
+Both single headers are vendored here (`httplib.h` v0.15.3 and `json.hpp`).
+Header-only = nothing to install, works identically on MSVC and MinGW.
 
 | File          | Library      | For                        | Get it from (pin a release)                    |
 |---------------|--------------|----------------------------|------------------------------------------------|
