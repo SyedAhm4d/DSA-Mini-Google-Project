@@ -57,7 +57,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 
 | Item | Status | Notes |
 |---|---|---|
-| React frontend (`web/`) | ✅ Dec 7 | Vite + Tailwind v4 UI deployed on Vercel (`https://web-two-orcin-42.vercel.app`): 30 ms autocomplete, `/search` cards + `<mark>` snippets, `/ingest` modal (manual/JSON/txt), safe JSON error handling |
+| React frontend (`web/`) | ✅ Dec 7 | Vite + Tailwind v4 UI deployed on Vercel (https://web-two-orcin-42.vercel.app): 30 ms autocomplete, `/search` cards + `<mark>` snippets, `/ingest` modal (manual/JSON/txt), safe JSON error handling |
 | HTTP API (`server_main.cpp`, `httplib.h`) | ✅ Dec 7 | Built & verified `/autocomplete`, `/search`, `/ingest` against Contract 3 (`localhost:18080`); requires `stats.bin` ("reindex needed" on missing), overflow-safe pagination |
 | Delta index & ingest parser (`delta_index.*`, `ingest_parser.*`) | ✅ Dec 7 | In-memory delta postings + `std::shared_mutex` + deduplicated Trie updates + JSON/text/multipart parsing + append-only `delta_docs.jsonl` persistence (replayed on restart); barrel compaction pending |
 | Cloud backend deployment (Google Cloud) | ⬜ | Next goal: deploy C++ `server` + `data/index/` on Google Cloud (HTTPS), then set `VITE_API_BASE_URL` on Vercel and redeploy `web/` |
