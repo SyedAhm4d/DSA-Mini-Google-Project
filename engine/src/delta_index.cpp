@@ -202,7 +202,7 @@ std::vector<DocResult> DeltaIndex::query_and(
         }
 
         if (matched_all) {
-            out.push_back(DocResult{seed.doc_id, tf_sum, true});
+            out.push_back(DocResult{seed.doc_id, tf_sum, true, 0.0, {}});
         }
     }
     return out;

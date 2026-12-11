@@ -38,6 +38,8 @@ add_executable(server
     src/query_engine.cpp
     src/snippets.cpp
     src/trie.cpp
+    src/ranker.cpp
+    src/glove.cpp
     ${ENGINE_COMMON}
 )
 if(WIN32 AND NOT MSVC)

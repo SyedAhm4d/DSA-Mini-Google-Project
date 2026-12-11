@@ -12,10 +12,12 @@
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "delta_index.hpp"
+#include "glove.hpp"
 #include "httplib.h"
 #include "ingest_parser.hpp"
 #include "json.hpp"
@@ -97,6 +99,22 @@ int main(int argc, char** argv) {
         return 1;
     }
     const std::uint32_t base_docs = engine.stats()->doc_count;
+
+    // Optional GloVe expansion (Contract 3 `expanded`): absent or unreadable
+    // glove files just turn the feature off — the engine still ranks.
+    std::unique_ptr<dsa::Glove> glove;
+    if (fs::exists(index_dir / "glove_50d.bin")) {
+        try {
+            glove = std::make_unique<dsa::Glove>(index_dir);
+            engine.set_glove(glove.get());
+            std::cout << "glove: " << glove->word_count()
+                      << " words loaded (expansion on)\n";
+        } catch (const std::exception& e) {
+            std::cerr << "glove load failed, expansion off: " << e.what()
+                      << "\n";
+        }
+    }
+
     dsa::DeltaIndex delta(base_docs, index_dir / "delta_docs.jsonl");
 
     const fs::path lex_path = index_dir / "lexicon.bin";
@@ -222,10 +240,12 @@ int main(int argc, char** argv) {
             }
         }
 
-        // Sort: hard matches first, then descending tf_sum, then doc_id.
+        // Sort: hard matches first, then BM25 rank desc (delta docs carry
+        // score=0 and order among themselves by tf_sum), then doc_id.
         std::sort(filtered.begin(), filtered.end(),
                   [](const dsa::DocResult& a, const dsa::DocResult& b) {
                       if (a.hard != b.hard) return a.hard > b.hard;
+                      if (a.score != b.score) return a.score > b.score;
                       if (a.tf_sum != b.tf_sum) return a.tf_sum > b.tf_sum;
                       return a.doc_id < b.doc_id;
                   });
@@ -253,7 +273,7 @@ int main(int argc, char** argv) {
                     {"timestamp", m.timestamp},
                     {"tags", json::array()},
                     {"source", m.src_flag == 1 ? "nust" : "gaming"},
-                    {"rank", static_cast<double>(hit.tf_sum)},
+                    {"rank", hit.score},
                 });
             } else if (auto d = delta.get_doc(hit.doc_id)) {
                 const std::string text = d->title + "\n" + d->body;
@@ -271,6 +291,10 @@ int main(int argc, char** argv) {
             }
         }
 
+        json expanded_json = json::array();
+        for (const auto& [term, ex] : report.expanded)
+            expanded_json.push_back(json::array({term, ex}));
+
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                             clock::now() - t0)
                             .count();
@@ -280,7 +304,7 @@ int main(int argc, char** argv) {
                        {"total", total},
                        {"page", page},
                        {"pages", pages},
-                       {"expanded", json::array()},
+                       {"expanded", expanded_json},
                        {"results", results_json}});
     });
 
