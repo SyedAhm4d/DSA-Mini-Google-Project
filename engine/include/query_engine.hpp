@@ -10,17 +10,21 @@
 #include <string>
 #include <vector>
 
+#include "glove.hpp"
 #include "index_files.hpp"
 #include "lexicon.hpp"
+#include "ranker.hpp"
 
 namespace dsa {
 
 // One candidate document in a query result.
 struct DocResult {
     std::uint32_t doc_id;
-    std::uint32_t tf_sum;   // crude score today; Alisha's ranker replaces
+    std::uint32_t tf_sum;   // evidence metric; ranking uses score
     bool hard;              // true = matched ALL required terms;
                             // false = reached via soft/expansion terms only
+    double score = 0.0;     // dsa_rank_doc output; 0 when stats.bin absent
+    std::vector<TermStat> hits;  // per-term tf/df for this doc — feeds ranker
 };
 
 // One term whose segment was read to answer the query.
@@ -44,6 +48,8 @@ struct QueryReport {
     double read_ms = 0.0;              // total segment-read time
     std::vector<LoadedTerm> loaded;    // terms actually read from disk
     std::vector<std::string> missing;  // terms not in lexicon
+    // (query term, GloVe expansion) pairs actually used — Contract 3 shape.
+    std::vector<std::pair<std::string, std::string>> expanded;
 };
 
 class Engine {
@@ -68,6 +74,12 @@ public:
     // indexes that predate stats.bin — callers treat it as "no stats".
     const StatsRec* stats() const { return has_stats_ ? &stats_ : nullptr; }
 
+    // Optional GloVe expansion: when set (and stats.bin is present), query()
+    // expands each hard term via expand_term() and unions the extras in as
+    // soft terms, recording the pairs in QueryReport::expanded. The Glove
+    // object must outlive the Engine.
+    void set_glove(const Glove* g) { glove_ = g; }
+
     const std::filesystem::path& dir() const { return dir_; }
 
 private:
@@ -77,6 +89,8 @@ private:
     bool monolithic_ = false;
     StatsRec stats_{};
     bool has_stats_ = false;
+    const Glove* glove_ = nullptr;
+    std::vector<DocMeta> metas_;   // docs_meta.bin preloaded (~3 MB for 103K docs)
 
     std::filesystem::path segment_file(const LexiconEntry& e) const;
 };
