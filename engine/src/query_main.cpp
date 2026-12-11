@@ -3,19 +3,23 @@
 //   query <index_dir> <word...>          -> AND query
 //   query <index_dir> --soft <w...> -- <w...>  -> hard terms after --, soft
 //                                               (expansion) terms after --soft
+//   query <index_dir> --glove <w...>     -> also GloVe-expand hard terms
 //
 // Prints per-term segment loads (file, offset, bytes, ms), the
 // files-touched / bytes-read summary — the "efficiently load relevant
-// barrels" evidence — and the top docs by crude tf_sum.
+// barrels" evidence — and the top docs ranked by dsa_rank_doc (BM25 x
+// metadata boost) when stats.bin is present.
 
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "glove.hpp"
 #include "index_files.hpp"
 #include "query_engine.hpp"
 #include "snippets.hpp"
@@ -26,13 +30,16 @@ using namespace dsa;
 
 namespace {
 
-void split_args(int argc, char** argv, std::vector<std::string>& hard_raw,
+void split_args(int argc, char** argv, bool& use_glove,
+                std::vector<std::string>& hard_raw,
                 std::vector<std::string>& soft_raw) {
+    use_glove = false;
     std::vector<std::string>* dst = &hard_raw;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--")      { dst = &soft_raw; continue; }
         if (a == "--soft")  { dst = &soft_raw; continue; }
+        if (a == "--glove") { use_glove = true; continue; }
         dst->push_back(a);
     }
 }
@@ -47,8 +54,9 @@ int main(int argc, char** argv) {
     }
     const fs::path dir = argv[1];
 
+    bool use_glove = false;
     std::vector<std::string> hard_raw, soft_raw;
-    split_args(argc, argv, hard_raw, soft_raw);
+    split_args(argc, argv, use_glove, hard_raw, soft_raw);
 
     // Normalize through the SAME tokenizer used at index time.
     auto tok = [](const std::vector<std::string>& raw) {
@@ -66,6 +74,15 @@ int main(int argc, char** argv) {
     try {
         const auto t0 = std::chrono::steady_clock::now();
         Engine engine(dir);
+        std::unique_ptr<Glove> glove;
+        if (use_glove) {
+            try {
+                glove = std::make_unique<Glove>(dir);
+                engine.set_glove(glove.get());
+            } catch (const std::exception& e) {
+                std::cerr << "query: --glove ignored: " << e.what() << "\n";
+            }
+        }
         const auto t1 = std::chrono::steady_clock::now();
         QueryReport rep = engine.query(hard, soft);
         const auto t2 = std::chrono::steady_clock::now();
@@ -80,6 +97,8 @@ int main(int argc, char** argv) {
                         (unsigned long long)t.offset, t.seg_len, t.read_ms);
         for (const std::string& w : rep.missing)
             std::printf("  '%s'  not in lexicon\n", w.c_str());
+        for (const auto& [term, ex] : rep.expanded)
+            std::printf("  expand '%s' -> '%s'\n", term.c_str(), ex.c_str());
         std::printf("segments read: %zu  |  files touched: %u  |  "
                     "bytes read: %llu of %llu total  |  read %.3f ms\n",
                     rep.loaded.size(), rep.files_touched,
@@ -94,9 +113,9 @@ int main(int argc, char** argv) {
             const DocResult& r = rep.docs[i];
             DocMeta m = engine.doc_meta(r.doc_id);
             std::string text = engine.doc_text(m);
-            std::printf("  doc %-6u tf_sum=%-3u %s score=%-4d views=%-7u  %s\n",
+            std::printf("  doc %-6u tf_sum=%-3u %s rank=%-8.3f score=%-4d views=%-7u  %s\n",
                         r.doc_id, r.tf_sum, r.hard ? "hard" : "soft",
-                        m.score, m.views, doc_title(text).c_str());
+                        r.score, m.score, m.views, doc_title(text).c_str());
             std::printf("      %s\n",
                         make_snippet(text, mark_terms, 200).c_str());
         }

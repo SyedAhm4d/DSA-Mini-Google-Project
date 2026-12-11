@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -58,10 +59,12 @@ std::vector<DocResult> intersect_and(std::vector<TermSeg>& terms) {
             shortest = i;
 
     std::vector<std::size_t> cursor(terms.size(), 0);
+    std::vector<std::uint32_t> hit_tf(terms.size(), 0);
     std::vector<DocResult> out;
     for (const Posting& cand : terms[shortest].postings) {
         bool in_all = true;
         std::uint32_t tf_sum = cand.tf;
+        hit_tf[shortest] = cand.tf;
         for (std::size_t i = 0; i < terms.size(); ++i) {
             if (i == shortest) continue;
             const std::vector<Posting>& v = terms[i].postings;
@@ -70,8 +73,16 @@ std::vector<DocResult> intersect_and(std::vector<TermSeg>& terms) {
             if (pos == v.size()) return out;      // list exhausted: done
             if (v[pos].doc_id != cand.doc_id) { in_all = false; break; }
             tf_sum += v[pos].tf;
+            hit_tf[i] = v[pos].tf;
         }
-        if (in_all) out.push_back({cand.doc_id, tf_sum, true});
+        if (in_all) {
+            DocResult r{cand.doc_id, tf_sum, true, 0.0, {}};
+            r.hits.reserve(terms.size());
+            for (std::size_t i = 0; i < terms.size(); ++i)
+                r.hits.push_back({terms[i].entry.word_id, hit_tf[i],
+                                  terms[i].entry.df});
+            out.push_back(std::move(r));
+        }
     }
     return out;
 }
@@ -98,6 +109,17 @@ Engine::Engine(const fs::path& index_dir) : dir_(index_dir) {
         sf.read(reinterpret_cast<char*>(&stats_.avgdl),        8);
         has_stats_ = static_cast<bool>(sf);
     }
+
+    // docs_meta.bin → RAM once (~3 MB for 103K docs). Ranking and per-doc
+    // filters then cost an array index instead of an open+seek+read each.
+    const fs::path meta_path = dir_ / "docs_meta.bin";
+    if (fs::exists(meta_path)) {
+        std::ifstream is(meta_path, std::ios::binary);
+        const FileHeader h = read_header(is, kMagicMeta, "docs_meta");
+        metas_.resize(h.payload_count);
+        is.read(reinterpret_cast<char*>(metas_.data()),
+                static_cast<std::streamsize>(metas_.size() * sizeof(DocMeta)));
+    }
 }
 
 fs::path Engine::segment_file(const LexiconEntry& e) const {
@@ -108,7 +130,12 @@ fs::path Engine::segment_file(const LexiconEntry& e) const {
 }
 
 DocMeta Engine::doc_meta(std::uint32_t doc_id) const {
-    return read_doc_meta(dir_ / "docs_meta.bin", doc_id);
+    if (!metas_.empty()) {
+        if (doc_id >= metas_.size())
+            throw std::runtime_error("doc_id out of range");
+        return metas_[doc_id];
+    }
+    return read_doc_meta(dir_ / "docs_meta.bin", doc_id);  // fallback
 }
 
 std::string Engine::doc_text(const DocMeta& m) const {
@@ -119,6 +146,23 @@ QueryReport Engine::query(const std::vector<std::string>& hard_terms,
                           const std::vector<std::string>& soft_terms) {
     QueryReport rep;
     rep.index_bytes = index_bytes_;
+
+    // GloVe expansion (needs a Glove + stats.bin): each hard term may add
+    // up to kMaxExpansions neighbours, unioned in as soft terms. Pairs go
+    // to QueryReport::expanded for Contract 3's `expanded` field.
+    std::vector<std::string> soft_all = soft_terms;
+    if (glove_ != nullptr && has_stats_) {
+        std::unordered_set<std::string> taken(hard_terms.begin(),
+                                              hard_terms.end());
+        taken.insert(soft_terms.begin(), soft_terms.end());
+        for (const std::string& w : hard_terms) {
+            for (const std::string& ex :
+                 expand_term(*glove_, lex_, w, stats_.doc_count)) {
+                rep.expanded.emplace_back(w, ex);
+                if (taken.insert(ex).second) soft_all.push_back(ex);
+            }
+        }
+    }
 
     // Resolve every unique term to exactly one on-disk segment and read it.
     std::unordered_set<std::string> seen;
@@ -147,7 +191,7 @@ QueryReport Engine::query(const std::vector<std::string>& hard_terms,
         }
     };
     load(hard_terms, hard);
-    load(soft_terms, soft);
+    load(soft_all, soft);
     rep.files_touched = static_cast<std::uint32_t>(file_of.size());
 
     // Any missing HARD term kills the AND — soft terms still apply.
@@ -168,12 +212,27 @@ QueryReport Engine::query(const std::vector<std::string>& hard_terms,
     // hard=false candidates (expansion hits rank under the real terms).
     for (TermSeg& t : soft) {
         for (const Posting& p : t.postings) {
+            TermStat hit{t.entry.word_id, p.tf, t.entry.df};
             auto it = by_doc.find(p.doc_id);
             if (it != by_doc.end()) {
                 it->second.tf_sum += p.tf;
+                it->second.hits.push_back(hit);
             } else {
-                by_doc.emplace(p.doc_id, DocResult{p.doc_id, p.tf, false});
+                DocResult r{p.doc_id, p.tf, false, 0.0, {}};
+                r.hits.push_back(hit);
+                by_doc.emplace(p.doc_id, std::move(r));
             }
+        }
+    }
+
+    // Rank every candidate with Alisha's BM25 × metadata boost when the
+    // index carries stats (v0.2+). metas_ is RAM-resident, so this is pure
+    // CPU even for six-figure candidate sets.
+    if (has_stats_ && !metas_.empty()) {
+        for (auto& [id, r] : by_doc) {
+            if (id < metas_.size())
+                r.score = dsa_rank_doc(r.hits, metas_[id], stats_.avgdl,
+                                       stats_.doc_count);
         }
     }
 
@@ -182,6 +241,7 @@ QueryReport Engine::query(const std::vector<std::string>& hard_terms,
     std::sort(rep.docs.begin(), rep.docs.end(), [](const DocResult& a,
                                                    const DocResult& b) {
         if (a.hard != b.hard) return a.hard > b.hard;   // real matches first
+        if (a.score != b.score) return a.score > b.score;
         if (a.tf_sum != b.tf_sum) return a.tf_sum > b.tf_sum;
         return a.doc_id < b.doc_id;
     });
