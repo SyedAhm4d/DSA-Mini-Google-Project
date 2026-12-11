@@ -25,6 +25,8 @@ add_executable(indexer src/indexer_main.cpp ${ENGINE_COMMON})
 add_executable(inspect src/inspect_main.cpp ${ENGINE_COMMON})
 add_executable(query src/query_main.cpp src/query_engine.cpp src/snippets.cpp ${ENGINE_COMMON})
 add_executable(autocomplete src/autocomplete_main.cpp src/trie.cpp ${ENGINE_COMMON})
+add_executable(rank_test src/rank_test_main.cpp src/ranker.cpp)
+add_executable(semantic src/semantic_main.cpp src/glove.cpp ${ENGINE_COMMON})
 
 # Stub kept for toolchain sanity checks; remove once real mains are stable.
 add_executable(engine src/main.cpp)
