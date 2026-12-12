@@ -32,6 +32,7 @@ venv/
 # ── Node / web ──
 node_modules/
 web/dist/
+.vercel/
 
 # ── Editors & OS (keep .cursor/ committed — it holds agent rules) ──
 .vscode/

@@ -31,4 +31,17 @@ add_executable(semantic src/semantic_main.cpp src/glove.cpp ${ENGINE_COMMON})
 # Stub kept for toolchain sanity checks; remove once real mains are stable.
 add_executable(engine src/main.cpp)
 
-# Planned: add_executable(server src/server_main.cpp src/query_engine.cpp src/delta_index.cpp ${ENGINE_COMMON})
+add_executable(server
+    src/server_main.cpp
+    src/delta_index.cpp
+    src/ingest_parser.cpp
+    src/query_engine.cpp
+    src/snippets.cpp
+    src/trie.cpp
+    src/ranker.cpp
+    src/glove.cpp
+    ${ENGINE_COMMON}
+)
+if(WIN32 AND NOT MSVC)
+    target_link_libraries(server PRIVATE ws2_32)
+endif()

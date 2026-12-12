@@ -57,6 +57,10 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 
 | Item | Status | Notes |
 |---|---|---|
+| React frontend (`web/`) | ✅ Dec 7 | Vite + Tailwind v4 UI deployed on Vercel (https://web-two-orcin-42.vercel.app): 30 ms autocomplete, `/search` cards + `<mark>` snippets, `/ingest` modal (manual/JSON/txt), safe JSON error handling |
+| HTTP API (`server_main.cpp`, `httplib.h`) | ✅ Dec 7 | Built & verified `/autocomplete`, `/search`, `/ingest` against Contract 3 (`localhost:18080`); requires `stats.bin` ("reindex needed" on missing), overflow-safe pagination |
+| Delta index & ingest parser (`delta_index.*`, `ingest_parser.*`) | ✅ Dec 7 | In-memory delta postings + `std::shared_mutex` + deduplicated Trie updates + JSON/text/multipart parsing + append-only `delta_docs.jsonl` persistence (replayed on restart); barrel compaction pending |
+| Cloud backend deployment (Google Cloud) | ⬜ | Next goal: deploy C++ `server` + `data/index/` on Google Cloud (HTTPS), then set `VITE_API_BASE_URL` on Vercel and redeploy `web/` |
 
 
 ---
@@ -68,8 +72,10 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 - **Resolved**: `stats.bin` shipped (Contract v0.2) — Alisha's ranker unblocked;
   agreed signature `dsa_rank_doc()` documented in `etl/AGENTS.md`.
 - **Waiting on Alisha**: `dsa_rank_doc` ranker, trie autocomplete, `pack_glove.py`.
-- **Waiting on Rafay**: `server_main.cpp` (his file per Dec-5 split — calls
-  `dsa::Engine`), delta index, `/ingest`, React UI. `web/AGENTS.md` has the spec.
+- **Rafay (done for v1 API + UI)**: `server_main.cpp`, `delta_index.*`, `ingest_parser.*`, and `web/` are built and verified against Contract 3. Cross-lane follow-ups to coordinate on WhatsApp:
+  1. Confirm `server` target in `engine/CMakeLists.txt` with Ahmad.
+  2. Base-index `tags` are not stored in `docs_meta.bin` (`server_main.cpp` returns `tags: []` for base docs, full `tags` for ingested docs) — coordinate with Ahmad if base tags are needed.
+  3. Wire Alisha's `dsa_rank_doc` + GloVe `expanded` terms once her lane lands them.
 - **Rafay ↔ Ahmad**: engine/ is shared — Rafay adds NEW files only, never edits
   existing ones.
 - **Cross-lane changes**: ask the member on WhatsApp — never self-modify.
