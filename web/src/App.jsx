@@ -42,13 +42,48 @@ function HighlightedSnippet({ text }) {
   });
 }
 
+function ResultDetails({ result, onBack, backButtonRef }) {
+  const snippet = result.snippet || '';
+
+  return (
+    <aside className="detail-panel" aria-label="Selected search result">
+      <div className="detail-toolbar">
+        <button ref={backButtonRef} className="back-button" type="button" onClick={onBack}>
+          <span aria-hidden="true">←</span> Back to results
+        </button>
+        <span className="detail-id">DOC {String(result.doc_id).padStart(6, '0')}</span>
+      </div>
+      <div className="detail-content">
+        <div className="detail-eyebrow">GAMING Q&amp;A · SEARCH RESULT</div>
+        <h2>{result.title}</h2>
+        <div className="detail-metadata" aria-label="Article metadata">
+          <span><b>{result.score}</b> score</span>
+          <span><b>{Number(result.views || 0).toLocaleString()}</b> views</span>
+          <span>{formatDate(result.timestamp)}</span>
+        </div>
+        {result.tags?.length > 0 && <div className="tag-list detail-tags" aria-label="Tags">
+          {result.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}
+        </div>}
+        <section className="article-text" aria-labelledby="article-text-title">
+          <h3 id="article-text-title">Available search text</h3>
+          {snippet ? <p className="article-snippet"><HighlightedSnippet text={snippet} /></p> : <p className="muted-copy">No text preview was included for this result.</p>}
+        </section>
+        <p className="detail-limitation" role="note">
+          The current search response includes only a short snippet, not the full article. The indexed body can merge question and answer text without preserving their boundaries, so this preview does not label a separate answer.
+        </p>
+      </div>
+    </aside>
+  );
+}
+
 function App() {
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [source, setSource] = useState('all');
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
+  const [searchContext, setSearchContext] = useState(null);
+  const [selectedResult, setSelectedResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -59,6 +94,8 @@ function App() {
   const [body, setBody] = useState('');
   const [tags, setTags] = useState('');
   const searchInput = useRef(null);
+  const detailBackButton = useRef(null);
+  const resultButton = useRef(null);
 
   useEffect(() => {
     const cleanQuery = query.trim();
@@ -83,7 +120,11 @@ function App() {
     };
   }, [query]);
 
-  async function runSearch(nextPage = 1, text = query, sourceFilter = source) {
+  useEffect(() => {
+    if (selectedResult) detailBackButton.current?.focus();
+  }, [selectedResult]);
+
+  async function runSearch(nextPage = 1, text = query) {
     const cleanQuery = text.trim();
     if (!cleanQuery) {
       setError('Enter a search phrase to get started.');
@@ -92,22 +133,32 @@ function App() {
     }
     setQuery(cleanQuery);
     setShowSuggestions(false);
+    setSelectedResult(null);
     setBusy(true);
     setError('');
     try {
-      const params = new URLSearchParams({ q: cleanQuery, page: String(nextPage), src: sourceFilter });
+      const params = new URLSearchParams({ q: cleanQuery, page: String(nextPage), src: 'gaming' });
       const response = await fetch(`${API}/search?${params}`);
       const result = await readJsonSafe(response);
       if (!response.ok) throw new Error(result?.error || `Search engine returned HTTP ${response.status}.`);
       if (!result) throw new Error('Search engine returned an empty response.');
+      const resultPage = result.page || nextPage;
       setData(result);
-      setPage(result.page || nextPage);
+      setPage(resultPage);
+      setSearchContext({ query: cleanQuery, page: resultPage, source: 'gaming' });
     } catch (err) {
       setError(`${err.message} Check that the search engine is running at localhost:18080.`);
       setData(null);
+      setSearchContext(null);
     } finally {
       setBusy(false);
     }
+  }
+
+  function closeDetails() {
+    const trigger = resultButton.current;
+    setSelectedResult(null);
+    requestAnimationFrame(() => trigger?.focus());
   }
 
   async function submitUpload(event) {
@@ -149,70 +200,86 @@ function App() {
     }
   }
 
+  const results = data?.results || [];
+  const hasDetail = Boolean(selectedResult);
+
   return (
-    <main className="min-h-screen bg-[#10120f] text-[#f4f2eb]">
-      <div className="grain" aria-hidden="true" />
+    <main className="app-shell">
       <header className="site-header">
         <a className="brand" href="#top" aria-label="Arcade Archive home">
-          <span className="brand-mark">A<span>.</span></span>
-          <span className="brand-name">ARCADE<span>ARCHIVE</span></span>
+          <span className="brand-mark" aria-hidden="true">◆</span>
+          <span className="brand-name">Arcade Archive</span>
         </a>
-        <div className="header-meta"><span className="status-dot" /> COMMUNITY KNOWLEDGE INDEX <span className="header-divider">/</span> NUST · 2026</div>
-        <button className="ingest-button" onClick={() => { setUploadOpen(true); setUploadMessage(''); }}><UploadIcon /> Add a document</button>
+        <div className="header-meta"><span className="status-dot" /> GAMING KNOWLEDGE INDEX</div>
+        <button className="ingest-button" type="button" onClick={() => { setUploadOpen(true); setUploadMessage(''); }}><UploadIcon /> Add a document</button>
       </header>
 
       <section id="top" className="hero">
-        <div className="eyebrow"><span>01</span><span className="eyebrow-line" /> THE GAMING KNOWLEDGE ARCHIVE</div>
-        <h1>Find the answer<br />between <em>the lines.</em></h1>
-        <p className="hero-copy">A searchable archive of player knowledge, hard-won fixes, and the little details that make a game click.</p>
+        <p className="eyebrow">GAMING Q&amp;A ARCHIVE</p>
+        <h1>Find what you need<br /><span>to keep playing.</span></h1>
+        <p className="hero-copy">Search practical answers, player-tested fixes, and hard-won knowledge from the gaming community.</p>
 
-        <form className="search-form" onSubmit={(event) => { event.preventDefault(); runSearch(); }}>
+        <form className="search-form" role="search" onSubmit={(event) => { event.preventDefault(); runSearch(); }}>
           <SearchIcon />
-          <input ref={searchInput} value={query} onChange={(event) => setQuery(event.target.value)} onFocus={() => setShowSuggestions(true)} onBlur={() => setTimeout(() => setShowSuggestions(false), 120)} placeholder="Ask the archive anything…" aria-label="Search the archive" autoComplete="off" />
-          {query && <button type="button" className="clear-button" onClick={() => { setQuery(''); setData(null); searchInput.current?.focus(); }}>Clear</button>}
-          <button className="search-submit" type="submit" disabled={busy}>{busy ? 'Searching…' : 'Search'} <span>↗</span></button>
-          {showSuggestions && suggestions.length > 0 && <ul className="suggestions" role="listbox">{suggestions.map((suggestion) => <li key={suggestion}><button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => runSearch(1, suggestion)}><SearchIcon />{suggestion}<span>↗</span></button></li>)}</ul>}
+          <input ref={searchInput} value={query} onChange={(event) => setQuery(event.target.value)} onFocus={() => setShowSuggestions(true)} onBlur={() => setTimeout(() => setShowSuggestions(false), 120)} placeholder="Search games, questions, or fixes…" aria-label="Search Gaming Q&A" autoComplete="off" />
+          {query && <button type="button" className="clear-button" onClick={() => { setQuery(''); setData(null); setSearchContext(null); setSelectedResult(null); searchInput.current?.focus(); }}>Clear</button>}
+          <button className="search-submit" type="submit" disabled={busy}>{busy ? 'Searching…' : 'Search'} <span aria-hidden="true">↗</span></button>
+          {showSuggestions && suggestions.length > 0 && <ul className="suggestions" aria-label="Search suggestions">{suggestions.map((suggestion) => <li key={suggestion}><button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => runSearch(1, suggestion)}><SearchIcon />{suggestion}<span aria-hidden="true">↗</span></button></li>)}</ul>}
         </form>
-        <div className="search-foot"><span>TRY A SEARCH</span><button onClick={() => { setQuery('dark souls boss'); runSearch(1, 'dark souls boss'); }}>dark souls boss</button><i>·</i><button onClick={() => { setQuery('elden ring build'); runSearch(1, 'elden ring build'); }}>elden ring build</button><i>·</i><button onClick={() => { setQuery('controller settings'); runSearch(1, 'controller settings'); }}>controller settings</button></div>
+        <div className="search-foot"><span>TRY</span><button type="button" onClick={() => { setQuery('dark souls boss'); runSearch(1, 'dark souls boss'); }}>dark souls boss</button><span className="separator">·</span><button type="button" onClick={() => { setQuery('elden ring build'); runSearch(1, 'elden ring build'); }}>elden ring build</button><span className="separator">·</span><button type="button" onClick={() => { setQuery('controller settings'); runSearch(1, 'controller settings'); }}>controller settings</button></div>
       </section>
 
       <section className="results-section" aria-live="polite">
         <div className="results-topline">
-          <div className="section-label"><span className="section-index">02</span><span className="eyebrow-line" /> {data ? 'SEARCH RESULTS' : 'EXPLORE THE ARCHIVE'}</div>
-          {data && <div className="result-count">{data.total.toLocaleString()} RESULTS <span>·</span> {data.took_ms} MS</div>}
-        </div>
-        <div className="filters-row">
-          <p>{data ? <>Showing results for <strong>“{query}”</strong></> : 'Knowledge from across the gaming community, all in one place.'}</p>
-          <div className="source-filter" role="group" aria-label="Filter results by source">{['all', 'gaming', 'nust'].map((item) => <button key={item} className={source === item ? 'active' : ''} onClick={() => { setSource(item); if (data) runSearch(1, query, item); }}>{item === 'all' ? 'All sources' : item === 'gaming' ? 'Gaming' : 'NUST'}</button>)}</div>
+          <div>
+            <p className="section-label">{data ? 'SEARCH RESULTS' : 'EXPLORE'}</p>
+            {searchContext && <p className="context-line">Results for <strong>“{searchContext.query}”</strong></p>}
+          </div>
+          {data && <div className="result-count">{Number(data.total || 0).toLocaleString()} results <span>·</span> {data.took_ms} ms</div>}
         </div>
 
-        {error && <div className="notice error-notice"><span>!</span>{error}</div>}
-        {data?.expanded?.length > 0 && <div className="expanded-note"><span className="spark">✳</span><span>SEARCH ALSO CONSIDERED</span>{[...new Set(data.expanded.flat())].map((term) => <span className="term-chip" key={term}>{term}</span>)}</div>}
-        {busy && <div className="loading-state"><span className="spinner" />Searching the archive</div>}
-        {!busy && data?.results?.length > 0 && <div className="results-list">{data.results.map((result) => <article className="result-card" key={result.doc_id}>
-          <div className="result-number">{String(result.doc_id).padStart(6, '0')}</div>
-          <div className="result-content">
-            <h2>{result.title}</h2>
-            <p className="snippet"><HighlightedSnippet text={result.snippet || ''} /></p>
-            <div className="tag-list">{(result.tags || []).map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
+        {error && <div className="notice error-notice" role="alert">{error}</div>}
+        {data?.expanded?.length > 0 && <div className="expanded-note"><span className="spark" aria-hidden="true">✳</span><span>ALSO MATCHED</span>{[...new Set(data.expanded.flat())].map((term) => <span className="term-chip" key={term}>{term}</span>)}</div>}
+        {busy && <div className="loading-state" role="status"><span className="spinner" />Searching the Gaming archive…</div>}
+        {!busy && data && results.length > 0 && <div className={`result-workspace ${hasDetail ? 'has-detail' : ''}`}>
+          <div className={`results-list ${hasDetail ? 'results-list-context' : ''}`} aria-label="Search results">
+            {results.map((result) => <article className="result-card" key={result.doc_id}>
+              <button
+                ref={selectedResult?.doc_id === result.doc_id ? resultButton : null}
+                className="result-select"
+                type="button"
+                aria-pressed={selectedResult?.doc_id === result.doc_id}
+                aria-label={`Open result: ${result.title}`}
+                onClick={(event) => { resultButton.current = event.currentTarget; setSelectedResult(result); }}
+              >
+                <span className="result-id">{String(result.doc_id).padStart(6, '0')}</span>
+                <span className="result-copy">
+                  <span className="result-title">{result.title}</span>
+                  <span className="snippet"><HighlightedSnippet text={result.snippet || ''} /></span>
+                  {result.tags?.length > 0 && <span className="tag-list">{result.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</span>}
+                </span>
+                <span className="result-meta"><span>{result.score} score</span><span>{Number(result.views || 0).toLocaleString()} views</span><span>{formatDate(result.timestamp)}</span></span>
+                <span className="result-arrow" aria-hidden="true">↗</span>
+              </button>
+            </article>)}
           </div>
-          <div className="result-meta"><span className={`source-badge ${result.source === 'nust' ? 'nust' : ''}`}>{result.source === 'nust' ? 'NUST' : 'GAMING'}</span><span className="meta-item"><b>{result.score}</b> SCORE</span><span className="meta-item"><b>{result.views.toLocaleString()}</b> VIEWS</span><span className="meta-date">{formatDate(result.timestamp)}</span></div>
-        </article>)}</div>}
-        {!busy && data && data.results?.length === 0 && <div className="empty-state"><span>⌕</span><h2>No matches in this corner.</h2><p>Try different words or broaden the source filter.</p></div>}
-        {!data && !busy && !error && <div className="empty-state initial-state"><span className="crosshair">✳</span><h2>The archive is ready when you are.</h2><p>Search a game, a boss, a build, or a problem you can’t quite solve.</p></div>}
-        {data && data.pages > 1 && <nav className="pagination" aria-label="Search result pages"><button disabled={page <= 1 || busy} onClick={() => runSearch(page - 1)}>← Previous</button><span>PAGE <b>{page}</b> OF {data.pages}</span><button disabled={page >= data.pages || busy} onClick={() => runSearch(page + 1)}>Next →</button></nav>}
+          {selectedResult && <ResultDetails result={selectedResult} onBack={closeDetails} backButtonRef={detailBackButton} />}
+        </div>}
+        {!busy && data && results.length === 0 && <div className="empty-state"><span aria-hidden="true">⌕</span><h2>No matches found.</h2><p>Try a different phrase or search for a game, character, or fix.</p></div>}
+        {!data && !busy && !error && <div className="empty-state initial-state"><span className="crosshair" aria-hidden="true">⌕</span><h2>Your next answer is out there.</h2><p>Search a game, a boss, a build, or a problem you can’t quite solve.</p></div>}
+        {data && data.pages > 1 && <nav className="pagination" aria-label="Search result pages"><button type="button" disabled={page <= 1 || busy} onClick={() => runSearch(page - 1, searchContext?.query || query)}>← Previous</button><span>PAGE <b>{page}</b> OF {data.pages}</span><button type="button" disabled={page >= data.pages || busy} onClick={() => runSearch(page + 1, searchContext?.query || query)}>Next →</button></nav>}
       </section>
 
-      <footer className="site-footer"><a className="brand footer-brand" href="#top"><span className="brand-mark">A<span>.</span></span><span className="brand-name">ARCADE<span>ARCHIVE</span></span></a><span>BUILT FOR THE PEOPLE WHO PLAY.</span><span>DSA SEARCH ENGINE <i>·</i> NUST 2026</span></footer>
+      <footer className="site-footer"><a className="brand footer-brand" href="#top"><span className="brand-mark" aria-hidden="true">◆</span><span className="brand-name">Arcade Archive</span></a><span>GAMING Q&amp;A SEARCH</span><span>DSA SEARCH ENGINE <i>·</i> BUILT FOR PLAYERS</span></footer>
 
       {uploadOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setUploadOpen(false); }}><section className="upload-modal" role="dialog" aria-modal="true" aria-labelledby="upload-title">
-        <div className="modal-header"><div><div className="eyebrow"><span>03</span><span className="eyebrow-line" /> CONTRIBUTE</div><h2 id="upload-title">Add to the archive.</h2></div><button className="modal-close" onClick={() => setUploadOpen(false)} aria-label="Close upload dialog">×</button></div>
+        <div className="modal-header"><div><p className="eyebrow">CONTRIBUTE</p><h2 id="upload-title">Add to the archive.</h2></div><button className="modal-close" type="button" onClick={() => setUploadOpen(false)} aria-label="Close upload dialog">×</button></div>
         <p className="modal-copy">Share a guide, a solution, or a useful detail with the community.</p>
-        <div className="upload-tabs" role="tablist" aria-label="Document input type">{[['manual', 'Write it'], ['json', 'JSON file'], ['text', '. TXT file']].map(([mode, label]) => <button role="tab" aria-selected={uploadMode === mode} key={mode} className={uploadMode === mode ? 'active' : ''} onClick={() => { setUploadMode(mode); setUploadMessage(''); }}>{label}</button>)}</div>
+        <div className="upload-tabs" role="tablist" aria-label="Document input type">{[['manual', 'Write it'], ['json', 'JSON file'], ['text', '.TXT file']].map(([mode, label]) => <button type="button" role="tab" aria-selected={uploadMode === mode} key={mode} className={uploadMode === mode ? 'active' : ''} onClick={() => { setUploadMode(mode); setUploadMessage(''); }}>{label}</button>)}</div>
         <form onSubmit={submitUpload}>
           {uploadMode === 'manual' ? <><label className="field-label">TITLE<input required maxLength="300" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Give your document a clear title" /></label><label className="field-label">BODY<textarea required rows="5" value={body} onChange={(event) => setBody(event.target.value)} placeholder="What should other players know?" /></label><label className="field-label">TAGS <span className="optional">OPTIONAL · COMMA SEPARATED</span><input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="elden-ring, build" /></label></> : <label className="file-drop"><UploadIcon /><span>{uploadMode === 'json' ? 'Choose a JSON document' : 'Choose a plain text document'}</span><small>{uploadMode === 'json' ? 'A single object following the corpus document schema' : 'The first line becomes the document title'}</small><input required type="file" name="file" accept={uploadMode === 'json' ? '.json,application/json' : '.txt,text/plain'} /></label>}
           {uploadMessage && <div className={`notice ${uploadMessage.startsWith('Added') ? 'success-notice' : 'error-notice'}`} role="status">{uploadMessage}</div>}
-          <div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setUploadOpen(false)}>Cancel</button><button type="submit" className="search-submit" disabled={uploadBusy}>{uploadBusy ? 'Adding…' : 'Add document'} <span>↗</span></button></div>
+          <div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setUploadOpen(false)}>Cancel</button><button type="submit" className="search-submit" disabled={uploadBusy}>{uploadBusy ? 'Adding…' : 'Add document'} <span aria-hidden="true">↗</span></button></div>
         </form>
       </section></div>}
     </main>

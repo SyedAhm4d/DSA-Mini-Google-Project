@@ -15,8 +15,8 @@ npm run dev
 
 Vite proxies `/search`, `/autocomplete`, and `/ingest` to the local API. Open the
 URL printed by Vite (normally `http://localhost:5173`). The UI currently includes
-30 ms autocomplete, search and source filtering, paginated result cards, semantic
-expansion terms, and manual / JSON / plain-text ingestion.
+30 ms autocomplete, Gaming-only search, paginated result cards, a selected-result
+preview panel, semantic expansion terms, and manual / JSON / plain-text ingestion.
 
 ## Static deployment
 
@@ -35,14 +35,19 @@ environment. The public API origin is still required; do not put secrets in
 ## API behavior
 
 - `GET /autocomplete?q=...`: renders up to five suggestions after a 30 ms debounce.
-- `GET /search?q=...&page=...&src=...`: reads Contract 3 result fields, highlights
-  only `<mark>` segments, and displays paging and expansion data.
+- `GET /search?q=...&page=...&src=gaming`: the UI always requests the Gaming source,
+  reads Contract 3 result fields, highlights only `<mark>` segments, and displays
+  paging and expansion data.
+- Selecting a result opens its detail panel while retaining the current result
+  context. Contract 3 currently returns only a 240-character snippet, so the panel
+  cannot show the full article. The indexed body may merge question and answer text
+  without preserving their boundaries; the UI does not guess an answer split. Full
+  article detail requires a team-approved Contract 3 API change.
 - `POST /ingest`: JSON for the manual form, `text/plain` for `.txt`, and multipart
   form data for uploaded `.json` files.
 
 The backend server is implemented in Rafay's `engine/src/server_main.cpp`
-(`delta_index.*`, `ingest_parser.*`) and runs locally on `localhost:18080`. A
-working hosted deployment also requires that API to be running at a public
-origin and configured to allow requests from the Vercel site origin. Until then,
-the page shell can deploy, but search and ingestion requests cannot reach the
-engine.
+(`delta_index.*`, `ingest_parser.*`) and runs locally on `localhost:18080`.
+The frontend shell is deployed on Vercel at https://web-two-orcin-42.vercel.app;
+a working hosted deployment also requires the C++ API to be running on Google
+Cloud (HTTPS) with `VITE_API_BASE_URL` set in Vercel and `web/` redeployed.
