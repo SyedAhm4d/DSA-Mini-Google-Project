@@ -30,9 +30,7 @@ data/
 2. **GloVe** — `nlp.stanford.edu/data/glove.6B.zip` → extract `glove.6B.50d.txt`
    (the 50-dimensional file only; we don't need the other sizes). License: PDDL 1.0.
    *Not needed until semantic-search work in December — not a Nov 29 blocker.*
-3. **NUST data (bonus, optional)** — whatever the field visit provides; drop a
-   converted JSONL/CSV in `raw/` and the ETL will merge it via `source: "nust"`.
-   Don't commit it — may be redistribution-restricted.
+
 
 ## Then generate
 
