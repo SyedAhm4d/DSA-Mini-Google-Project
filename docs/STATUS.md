@@ -51,6 +51,8 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 | Trie autocomplete (top-5 suggestions, < 100 ms) | ✅ Dec 5 | `engine/include/trie.hpp`, `engine/src/trie.cpp`; test tool `autocomplete_main.cpp`. 190,142 words, 606,231 nodes, built in ~1.2 s; lookup ~0.016 ms. Branch `feature/trie` |
 | Ranker: BM25 + metadata (score, views, recency) | ✅ Dec 11 | `engine/include/ranker.hpp`, `engine/src/ranker.cpp`: `dsa_rank_doc` per the agreed seam. BM25 (k1=1.2, b=0.75) × metadata boost ≤ +30% (votes 0.15, views 0.10, recency 0.05). `rank_test_main.cpp`: 16 hand-calculated checks pass. Wiring into the query engine: Ahmad. Branch `feature/ranker` |
 | Semantic query expansion (GloVe) | ✅ Dec 11 | `engine/include/glove.hpp`, `engine/src/glove.cpp`: `expand_term()` = up to 2 neighbours with cosine ≥ 0.70 that exist in the lexicon; words in > 10% of docs not expanded. Loads in ~0.3–0.6 s, ~70 ms per expanded word. Test tool `semantic_main.cpp`. Wiring into /search: Ahmad/Rafay. Branch `feature/semantic` |
+| Full article view (`GET /doc`) | ✅ Dec 16 | Cross-lane (engine API + web): clicking a result shows the whole question and every answer. 603 docs checked against corpus.jsonl. Contract v0.3 |
+| Delta compaction (`compactor.*`) | ✅ Dec 16 | Cross-lane (engine): background merge of uploads into the barrels. Result is byte-identical to a full rebuild; 30/30 kill-during-compaction tests recovered; on 103K docs ~3 s in the background, ~0.2 s swap (laptop). Contract v0.4 |
 | NUST field-visit data in ETL (bonus) | ⬜ | if the data arrives |
 
 ## Rafay — API, ingestion & UI (`engine/` api additions + `web/`)

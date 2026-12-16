@@ -48,8 +48,10 @@ struct DocMeta {
     std::uint32_t timestamp;   // unix epoch seconds
     std::uint32_t doc_len;     // token count, for BM25 length normalization
     std::uint8_t  src_flag;    // 0 = gaming, 1 = nust
-    std::uint8_t  _pad[3] = {0, 0, 0};
+    std::uint8_t  flags;       // kDocIngested or 0
+    std::uint8_t  _pad[2] = {0, 0};
 };
+constexpr std::uint8_t kDocIngested = 1;  // uploaded via /ingest, then compacted
 static_assert(sizeof(DocMeta) == 32, "DocMeta must be exactly 32 bytes");
 
 // ── Posting — one term's occurrence record inside a barrel segment ──────

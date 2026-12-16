@@ -1,21 +1,30 @@
 // server_main.cpp — C++20 HTTP API server (Contract 3, Rafay).
-// Usage: server <index_dir> [--port 18080]
+// Usage: server <index_dir> [--port 18080] [--compact-docs 500]
+//                           [--compact-secs 600]
+// Uploads are merged into the permanent index in the background once
+// --compact-docs of them are waiting, or after --compact-secs seconds.
 //
 // Routes:
 //   GET  /autocomplete?q=<prefix>
 //   GET  /search?q=<query>&page=<n>&src=all|gaming|nust
+//   GET  /doc?id=<doc_id>
 //   POST /ingest   (application/json | text/plain | multipart/form-data)
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <memory>
+#include <mutex>
+#include <shared_mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "compactor.hpp"
 #include "delta_index.hpp"
 #include "glove.hpp"
 #include "httplib.h"
@@ -33,6 +42,9 @@ namespace {
 
 constexpr int kDefaultPort = 18080;
 constexpr std::size_t kResultsPerPage = 10;
+constexpr std::size_t kCompactDocs = 500;
+constexpr int kCompactSecs = 600;
+constexpr int kCompactRetrySecs = 60;  // pause after a failed attempt
 
 void add_cors_headers(httplib::Response& res) {
     res.set_header("Access-Control-Allow-Origin", "*");
@@ -43,7 +55,10 @@ void add_cors_headers(httplib::Response& res) {
 void send_json(httplib::Response& res, int status, const json& body) {
     add_cors_headers(res);
     res.status = status;
-    res.set_content(body.dump(), "application/json; charset=utf-8");
+    // Replace invalid UTF-8 (possible in uploaded .txt files) instead of
+    // throwing, so one bad document cannot break every search that finds it.
+    res.set_content(body.dump(-1, ' ', false, json::error_handler_t::replace),
+                    "application/json; charset=utf-8");
 }
 
 std::string to_lower_ascii(std::string s) {
@@ -63,6 +78,38 @@ std::size_t parse_page(const std::string& raw) {
     }
 }
 
+// Strict doc_id parsing: the whole string must be one unsigned number, so
+// "", "-1", "12abc" and values too big for u32 are all rejected.
+bool parse_doc_id(const std::string& raw, std::uint32_t& out) {
+    const char* end = raw.data() + raw.size();
+    const auto [ptr, ec] = std::from_chars(raw.data(), end, out);
+    return ec == std::errc{} && ptr == end;
+}
+
+struct Article {
+    std::string question;
+    std::vector<std::string> answers;
+};
+
+// Splits a docs_text.bin blob ("title\nquestion\n\nanswer\n\nanswer...").
+// Safe because the ETL collapses all whitespace inside each post, so "\n\n"
+// only ever appears where it joined two posts together.
+Article split_article(const std::string& text) {
+    Article article;
+    const std::size_t title_end = text.find('\n');
+    if (title_end == std::string::npos) return article;
+
+    std::size_t start = title_end + 1;
+    std::size_t sep = text.find("\n\n", start);
+    article.question = text.substr(start, sep - start);
+    while (sep != std::string::npos) {
+        start = sep + 2;
+        sep = text.find("\n\n", start);
+        article.answers.push_back(text.substr(start, sep - start));
+    }
+    return article;
+}
+
 struct RenderedDoc {
     std::uint32_t doc_id;
     std::string title;
@@ -75,21 +122,95 @@ struct RenderedDoc {
     double rank;
 };
 
+// Everything a compaction changes. Requests hold `mu` shared; the compactor
+// takes it unique only to swap in finished files.
+struct IndexState {
+    std::shared_mutex mu;
+    dsa::Engine& engine;
+    dsa::DeltaIndex& delta;
+    dsa::TagMap tags;  // tags of compacted uploads
+};
+
+void compact_once(IndexState& state) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const std::vector<dsa::DeltaDoc> docs = state.delta.snapshot();
+    const fs::path& dir = state.engine.dir();
+
+    // The slow part: no lock held, searches and uploads continue as normal.
+    dsa::IndexUpdate update = dsa::prepare_compaction(state.engine, docs);
+
+    const auto t1 = std::chrono::steady_clock::now();
+    try {
+        dsa::commit_compaction(dir);
+        std::unique_lock lock(state.mu);
+        dsa::finish_compaction(dir);
+        state.engine.apply_update(std::move(update));
+        for (const dsa::DeltaDoc& d : docs) state.tags[d.doc_id] = d.tags;
+        state.delta.drop_compacted(docs.size());
+    } catch (const std::exception& e) {
+        // Disk and RAM may now disagree. Stop: recover_index() repairs the
+        // files on the next start (systemd restarts the service).
+        std::cerr << "compaction: swap failed, stopping: " << e.what() << std::endl;
+        std::_Exit(1);
+    }
+    const auto t2 = std::chrono::steady_clock::now();
+    state.delta.trim_log();
+
+    using ms = std::chrono::milliseconds;
+    std::cout << "compaction: merged " << docs.size() << " docs | prepare "
+              << std::chrono::duration_cast<ms>(t1 - t0).count() << " ms | swap "
+              << std::chrono::duration_cast<ms>(t2 - t1).count() << " ms"
+              << std::endl;
+}
+
+// Background thread: wakes once a second and compacts when it is due.
+void compaction_loop(std::stop_token stop, IndexState& state,
+                     std::size_t max_docs, std::chrono::seconds max_age) {
+    using clock = std::chrono::steady_clock;
+    auto oldest = clock::now();     // roughly when the first waiting doc came in
+    auto not_before = clock::now();
+    while (!stop.stop_requested()) {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        const auto now = clock::now();
+        const std::size_t waiting = state.delta.doc_count();
+        if (waiting == 0) {
+            oldest = now;
+            continue;
+        }
+        const bool due = waiting >= max_docs || now - oldest >= max_age;
+        if (!due || now < not_before) continue;
+        try {
+            compact_once(state);
+            oldest = clock::now();
+        } catch (const std::exception& e) {
+            std::cerr << "compaction failed, will retry: " << e.what() << std::endl;
+            not_before = clock::now() + std::chrono::seconds(kCompactRetrySecs);
+        }
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::cerr << "usage: server <index_dir> [--port 18080]\n";
+        std::cerr << "usage: server <index_dir> [--port 18080] "
+                     "[--compact-docs 500] [--compact-secs 600]\n";
         return 1;
     }
 
     const fs::path index_dir = argv[1];
     int port = kDefaultPort;
+    std::size_t compact_docs = kCompactDocs;
+    int compact_secs = kCompactSecs;
     for (int i = 2; i + 1 < argc; ++i) {
-        if (std::string(argv[i]) == "--port") {
-            port = std::stoi(argv[i + 1]);
-        }
+        const std::string flag = argv[i];
+        if (flag == "--port") port = std::stoi(argv[i + 1]);
+        if (flag == "--compact-docs") compact_docs = std::stoul(argv[i + 1]);
+        if (flag == "--compact-secs") compact_secs = std::stoi(argv[i + 1]);
     }
+
+    // Repair a compaction that a crash or power cut interrupted.
+    dsa::recover_index(index_dir);
 
     // Load Ahmad's query engine and require Contract 2 §2g stats.bin.
     dsa::Engine engine(index_dir);
@@ -98,7 +219,6 @@ int main(int argc, char** argv) {
                   << index_dir.string() << " — reindex needed\n";
         return 1;
     }
-    const std::uint32_t base_docs = engine.stats()->doc_count;
 
     // Optional GloVe expansion (Contract 3 `expanded`): absent or unreadable
     // glove files just turn the feature off — the engine still ranks.
@@ -115,18 +235,17 @@ int main(int argc, char** argv) {
         }
     }
 
-    dsa::DeltaIndex delta(base_docs, index_dir / "delta_docs.jsonl");
-
-    const fs::path lex_path = index_dir / "lexicon.bin";
-    dsa::LexiconMap lex = dsa::LexiconMap::load(lex_path.string());
-    delta.seed_trie(lex);
+    dsa::DeltaIndex delta(engine.stats()->doc_count,
+                          index_dir / "delta_docs.jsonl");
+    delta.seed_trie(engine.lexicon());
     const std::size_t restored = delta.load_persisted();
+    IndexState state{{}, engine, delta, dsa::load_ingested_tags(index_dir)};
 
     std::cout << "DSA Search API starting on http://localhost:" << port
               << " | index=" << index_dir.string()
-              << " | docs=" << base_docs
+              << " | docs=" << engine.stats()->doc_count
               << " | delta_restored=" << restored
-              << " | trie_words=" << delta.trie_word_count() << "\n";
+              << " | trie_words=" << delta.trie_word_count() << std::endl;
 
     httplib::Server svr;
 
@@ -217,6 +336,11 @@ int main(int argc, char** argv) {
             return;
         }
 
+        // Held until the response is built: a compaction must not move
+        // documents between the two indexes halfway through a search.
+        std::shared_lock index_lock(state.mu);
+        const std::uint32_t base_docs = engine.stats()->doc_count;
+
         // Combine on-disk barrel results + in-memory delta results.
         dsa::QueryReport report = engine.query(terms);
         std::vector<dsa::DocResult> candidates = std::move(report.docs);
@@ -264,6 +388,11 @@ int main(int argc, char** argv) {
             if (hit.doc_id < base_docs) {
                 const dsa::DocMeta m = engine.doc_meta(hit.doc_id);
                 const std::string text = engine.doc_text(m);
+                json tags = json::array();
+                if (m.flags & dsa::kDocIngested) {
+                    if (auto it = state.tags.find(hit.doc_id); it != state.tags.end())
+                        tags = it->second;
+                }
                 results_json.push_back(json{
                     {"doc_id", hit.doc_id},
                     {"title", dsa::doc_title(text)},
@@ -271,7 +400,7 @@ int main(int argc, char** argv) {
                     {"score", m.score},
                     {"views", m.views},
                     {"timestamp", m.timestamp},
-                    {"tags", json::array()},
+                    {"tags", tags},
                     {"source", m.src_flag == 1 ? "nust" : "gaming"},
                     {"rank", hit.score},
                 });
@@ -308,6 +437,46 @@ int main(int argc, char** argv) {
                        {"results", results_json}});
     });
 
+    // GET /doc?id=<doc_id> — full text of one document, fetched on click so
+    // /search responses stay small.
+    svr.Get("/doc", [&](const httplib::Request& req, httplib::Response& res) {
+        std::uint32_t doc_id = 0;
+        if (!parse_doc_id(req.get_param_value("id"), doc_id)) {
+            send_json(res, 400, json{{"error", "bad id"}});
+            return;
+        }
+
+        std::shared_lock index_lock(state.mu);
+        if (doc_id < engine.stats()->doc_count) {
+            const dsa::DocMeta m = engine.doc_meta(doc_id);
+            const std::string text = engine.doc_text(m);
+            // Uploads are free-form: a blank line there is just a paragraph
+            // break, so their body is never split into answers.
+            const bool ingested = (m.flags & dsa::kDocIngested) != 0;
+            const Article article =
+                ingested ? Article{text.substr(text.find('\n') + 1), {}}
+                         : split_article(text);
+            send_json(res, 200,
+                      json{{"doc_id", doc_id},
+                           {"title", dsa::doc_title(text)},
+                           {"question", article.question},
+                           {"answers", article.answers},
+                           {"ingested", ingested}});
+            return;
+        }
+
+        if (auto d = delta.get_doc(doc_id)) {
+            send_json(res, 200,
+                      json{{"doc_id", d->doc_id},
+                           {"title", d->title},
+                           {"question", d->body},
+                           {"answers", json::array()},
+                           {"ingested", true}});
+            return;
+        }
+        send_json(res, 404, json{{"error", "document not found"}});
+    });
+
     // POST /ingest
     svr.Post("/ingest", [&](const httplib::Request& req,
                             httplib::Response& res) {
@@ -330,6 +499,9 @@ int main(int argc, char** argv) {
                        {"status", "indexed"},
                        {"took_ms", ms}});
     });
+
+    std::jthread compactor(compaction_loop, std::ref(state), compact_docs,
+                           std::chrono::seconds(compact_secs));
 
     if (!svr.listen("0.0.0.0", port)) {
         std::cerr << "Failed to bind port " << port << "\n";

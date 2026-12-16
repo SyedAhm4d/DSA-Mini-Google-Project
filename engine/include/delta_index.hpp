@@ -13,6 +13,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "json.hpp"
 #include "lexicon.hpp"
 #include "query_engine.hpp"
 #include "trie.hpp"
@@ -41,6 +42,9 @@ struct DeltaDoc {
     std::uint8_t src_flag = 0;
 };
 
+// One line of delta_docs.jsonl / ingested_docs.jsonl.
+nlohmann::json delta_record(const DeltaDoc& d);
+
 struct DeltaPosting {
     std::uint32_t doc_id;
     std::uint32_t tf;
@@ -55,6 +59,7 @@ public:
     void seed_trie(const LexiconMap& lex);
 
     // Replay previously ingested documents from delta_docs.jsonl at startup.
+    // Records whose doc_id is already in the base index were compacted: skipped.
     std::size_t load_persisted();
 
     // Thread-safe prefix autocomplete (shared_lock).
@@ -71,7 +76,14 @@ public:
     // Lookup a delta-indexed document by doc_id (shared_lock).
     std::optional<DeltaDoc> get_doc(std::uint32_t doc_id) const;
 
-    std::uint32_t base_doc_count() const { return base_doc_count_; }
+    // ── Compaction support ────────────────────────────────────────────
+    std::size_t doc_count() const;
+    std::vector<DeltaDoc> snapshot() const;
+    // Forget the first n docs: they now live in the base index.
+    void drop_compacted(std::size_t n);
+    // Remove compacted records from delta_docs.jsonl.
+    void trim_log();
+
     std::size_t trie_word_count() const;
 
 private:
@@ -84,6 +96,8 @@ private:
     std::unordered_map<std::string, std::vector<DeltaPosting>> postings_;
     std::unordered_set<std::string> known_words_;
     Trie trie_;
+
+    void rewrite_log(const std::vector<std::string>& lines);
 
     std::uint32_t index_in_memory(
         DeltaDoc doc,

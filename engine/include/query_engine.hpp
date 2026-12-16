@@ -52,6 +52,15 @@ struct QueryReport {
     std::vector<std::pair<std::string, std::string>> expanded;
 };
 
+// In-memory result of a compaction: everything Engine must change to match
+// the rewritten index files.
+struct IndexUpdate {
+    std::vector<DocMeta> metas;           // the added documents
+    std::vector<LexiconEntry> entries;    // every word's entry, by word_id
+    std::vector<std::string> new_words;   // words that were not in the lexicon
+    StatsRec stats{};
+};
+
 class Engine {
 public:
     // Loads lexicon.bin and detects the on-disk layout (barrels/ vs
@@ -82,17 +91,25 @@ public:
 
     const std::filesystem::path& dir() const { return dir_; }
 
+    // ── Compaction support ────────────────────────────────────────────
+    const LexiconMap& lexicon() const { return lex_; }
+    std::uint32_t barrel_count() const { return barrel_count_; }
+    std::filesystem::path barrel_path(std::uint32_t barrel) const;
+    // Switches to the compacted index. No query may run at the same time.
+    void apply_update(IndexUpdate update);
+
 private:
     std::filesystem::path dir_;
     LexiconMap lex_;
     std::uint64_t index_bytes_ = 0;
     bool monolithic_ = false;
+    std::uint32_t barrel_count_ = 0;
     StatsRec stats_{};
     bool has_stats_ = false;
     const Glove* glove_ = nullptr;
     std::vector<DocMeta> metas_;   // docs_meta.bin preloaded (~3 MB for 103K docs)
 
-    std::filesystem::path segment_file(const LexiconEntry& e) const;
+    void measure_barrels();
 };
 
 }  // namespace dsa
