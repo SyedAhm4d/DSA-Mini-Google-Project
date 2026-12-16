@@ -43,7 +43,30 @@ function HighlightedSnippet({ text }) {
 }
 
 function ResultDetails({ result, onBack, backButtonRef }) {
-  const snippet = result.snippet || '';
+  const [article, setArticle] = useState(null);
+  const [loadError, setLoadError] = useState('');
+
+  // Search results carry only a snippet, so fetch the full text on open.
+  // The abort stops a slow old response from replacing a newer article.
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadArticle() {
+      setArticle(null);
+      setLoadError('');
+      try {
+        const response = await fetch(`${API}/doc?id=${result.doc_id}`, { signal: controller.signal });
+        const body = await readJsonSafe(response);
+        if (!response.ok || !body) throw new Error(body?.error || `HTTP ${response.status}`);
+        setArticle(body);
+      } catch (err) {
+        if (err.name !== 'AbortError') setLoadError(err.message);
+      }
+    }
+    loadArticle();
+    return () => controller.abort();
+  }, [result.doc_id]);
+
+  const answers = article?.answers || [];
 
   return (
     <aside className="detail-panel" aria-label="Selected search result">
@@ -64,13 +87,21 @@ function ResultDetails({ result, onBack, backButtonRef }) {
         {result.tags?.length > 0 && <div className="tag-list detail-tags" aria-label="Tags">
           {result.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}
         </div>}
-        <section className="article-text" aria-labelledby="article-text-title">
-          <h3 id="article-text-title">Available search text</h3>
-          {snippet ? <p className="article-snippet"><HighlightedSnippet text={snippet} /></p> : <p className="muted-copy">No text preview was included for this result.</p>}
-        </section>
-        <p className="detail-limitation" role="note">
-          The current search response includes only a short snippet, not the full article. The indexed body can merge question and answer text without preserving their boundaries, so this preview does not label a separate answer.
-        </p>
+        {!article && !loadError && <p className="article-text muted-copy" role="status">Loading full article…</p>}
+        {loadError && <section className="article-text">
+          <h3>Preview only</h3>
+          <p className="article-snippet"><HighlightedSnippet text={result.snippet || ''} /></p>
+          <p className="detail-limitation" role="alert">The full article could not be loaded ({loadError}).</p>
+        </section>}
+        {article && <section className="article-text">
+          <h3>{article.ingested ? 'Document' : 'Question'}</h3>
+          <p className="article-snippet">{article.question}</p>
+        </section>}
+        {answers.map((answer, index) => <section className="article-text" key={index}>
+          <h3>{answers.length === 1 ? 'Answer' : `Answer ${index + 1} of ${answers.length}`}</h3>
+          <p className="article-snippet">{answer}</p>
+        </section>)}
+        {article && !article.ingested && answers.length === 0 && <p className="article-text muted-copy">This question has no answers in the archive.</p>}
       </div>
     </aside>
   );
@@ -263,7 +294,7 @@ function App() {
               </button>
             </article>)}
           </div>
-          {selectedResult && <ResultDetails result={selectedResult} onBack={closeDetails} backButtonRef={detailBackButton} />}
+          {selectedResult && <ResultDetails key={selectedResult.doc_id} result={selectedResult} onBack={closeDetails} backButtonRef={detailBackButton} />}
         </div>}
         {!busy && data && results.length === 0 && <div className="empty-state"><span aria-hidden="true">⌕</span><h2>No matches found.</h2><p>Try a different phrase or search for a game, character, or fix.</p></div>}
         {!data && !busy && !error && <div className="empty-state initial-state"><span className="crosshair" aria-hidden="true">⌕</span><h2>Your next answer is out there.</h2><p>Search a game, a boss, a build, or a problem you can’t quite solve.</p></div>}
