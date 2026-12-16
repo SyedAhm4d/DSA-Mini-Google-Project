@@ -117,6 +117,12 @@ std::vector<Posting> read_segment(const std::filesystem::path& barrel_path,
                                   std::uint64_t offset, std::uint32_t seg_len,
                                   std::uint32_t* out_word_id = nullptr);
 
+// Same segment without the word positions (Posting::positions stays empty).
+// Ranking only needs doc_id and tf; skipping positions avoids one small memory
+// allocation per posting, which dominated the time for very common words.
+std::vector<Posting> read_postings(const std::filesystem::path& barrel_path,
+                                   std::uint64_t offset, std::uint32_t seg_len);
+
 // Reads DocMeta for doc `doc_id` (array indexing — O(1)).
 DocMeta read_doc_meta(const std::filesystem::path& meta_path,
                       std::uint32_t doc_id);

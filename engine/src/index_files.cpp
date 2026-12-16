@@ -1,5 +1,6 @@
 #include "index_files.hpp"
 
+#include <cstring>
 #include <stdexcept>
 
 namespace dsa {
@@ -201,6 +202,39 @@ std::vector<Posting> read_segment(const std::filesystem::path& barrel_path,
     if (consumed > seg_len)
         throw std::runtime_error("segment: overran declared length");
     if (out_word_id) *out_word_id = sh.word_id;
+    return out;
+}
+
+std::vector<Posting> read_postings(const std::filesystem::path& barrel_path,
+                                   std::uint64_t offset, std::uint32_t seg_len) {
+    std::ifstream is(barrel_path, std::ios::binary);
+    if (!is) throw std::runtime_error("cannot open " + barrel_path.string());
+    read_header(is, kMagicBarrel, "barrel");
+
+    // One read for this word's segment (never the whole barrel).
+    std::vector<char> buf(seg_len);
+    is.seekg(static_cast<std::streamoff>(offset));
+    is.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+    BarrelSegmentHeader sh{};
+    if (!is || buf.size() < sizeof(sh))
+        throw std::runtime_error("segment: truncated");
+    std::memcpy(&sh, buf.data(), sizeof(sh));
+
+    std::vector<Posting> out;
+    out.reserve(sh.posting_count);
+    std::size_t at = sizeof(sh);
+    for (std::uint32_t i = 0; i < sh.posting_count; ++i) {
+        PostingDisk p{};
+        if (buf.size() - at < sizeof(p))
+            throw std::runtime_error("segment: truncated postings");
+        std::memcpy(&p, buf.data() + at, sizeof(p));
+        at += sizeof(p);
+        const std::size_t positions_bytes = std::size_t(p.pos_count) * 4;
+        if (buf.size() - at < positions_bytes)
+            throw std::runtime_error("segment: truncated postings");
+        at += positions_bytes;  // jump over the positions
+        out.push_back(Posting{p.doc_id, p.tf, {}});
+    }
     return out;
 }
 

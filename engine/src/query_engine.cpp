@@ -200,7 +200,7 @@ QueryReport Engine::query(const std::vector<std::string>& hard_terms,
             TermSeg seg{w, it->second, {}, 0.0};
             fs::path file = barrel_path(seg.entry.barrel);
             const auto t0 = Clock::now();
-            seg.postings = read_segment(file, seg.entry.offset, seg.entry.seg_len);
+            seg.postings = read_postings(file, seg.entry.offset, seg.entry.seg_len);
             seg.read_ms = std::chrono::duration<double, std::milli>(
                               Clock::now() - t0).count();
             rep.bytes_read += seg.entry.seg_len;

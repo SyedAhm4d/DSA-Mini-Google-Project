@@ -1,6 +1,6 @@
 # CONTRACTS.md — interface source of truth
 
-**Status: v0.5 — adds `semantic` to `/search` (Contract 3). v0.3 adds `GET /doc` (Contract 3); v0.4 adds compaction (§2h) and the
+**Status: v0.6 — adds `GET /popular` (Contract 3). v0.5 adds `semantic` to `/search`; v0.3 adds `GET /doc` (Contract 3); v0.4 adds compaction (§2h) and the
 `flags` byte in docs_meta (§2d), Dec 16. Existing indexes stay valid, no reindex needed.**
 
 This file defines the three boundaries between our layers. If it's not written here,
@@ -166,6 +166,11 @@ else). `expanded` lists GloVe neighbor terms actually used (may be `[]`).
 `semantic` *(added v0.5)*: optional, default `1`. `0` turns GloVe expansion off, so only
 documents containing every query word match and `expanded` is `[]`. Any other value →
 `400 {"error":"bad semantic flag"}`.
+
+### `GET /popular` *(added v0.6)*
+→ `200 { "results": [ … ] }` — the 6 most viewed corpus documents, same fields as
+`/search` results without `rank`; `snippet` is the opening text, unmarked. Uploaded
+documents are excluded because uploaders set their own `views`.
 
 ### `GET /doc?id=<doc_id>` *(added v0.3)*
 Full, untruncated text of one document; the UI calls it when a result is opened.

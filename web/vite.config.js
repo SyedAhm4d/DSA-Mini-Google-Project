@@ -11,6 +11,7 @@ export default defineConfig({
       '/search': 'http://127.0.0.1:18080',
       '/autocomplete': 'http://127.0.0.1:18080',
       '/doc': 'http://127.0.0.1:18080',
+      '/popular': 'http://127.0.0.1:18080',
       '/ingest': 'http://127.0.0.1:18080',
     },
   },

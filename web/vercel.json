@@ -3,6 +3,7 @@
     { "source": "/search",       "destination": "http://35.212.208.51:18080/search" },
     { "source": "/autocomplete", "destination": "http://35.212.208.51:18080/autocomplete" },
     { "source": "/doc",          "destination": "http://35.212.208.51:18080/doc" },
+    { "source": "/popular",      "destination": "http://35.212.208.51:18080/popular" },
     { "source": "/ingest",       "destination": "http://35.212.208.51:18080/ingest" }
   ]
 }

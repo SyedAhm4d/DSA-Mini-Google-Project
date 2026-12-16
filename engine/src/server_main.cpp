@@ -7,6 +7,7 @@
 // Routes:
 //   GET  /autocomplete?q=<prefix>
 //   GET  /search?q=<query>&page=<n>&src=all|gaming|nust&semantic=1|0
+//   GET  /popular
 //   GET  /doc?id=<doc_id>
 //   POST /ingest   (application/json | text/plain | multipart/form-data)
 
@@ -42,6 +43,7 @@ namespace {
 
 constexpr int kDefaultPort = 18080;
 constexpr std::size_t kResultsPerPage = 10;
+constexpr std::size_t kPopularCount = 6;
 constexpr std::size_t kCompactDocs = 500;
 constexpr int kCompactSecs = 600;
 constexpr int kCompactRetrySecs = 60;  // pause after a failed attempt
@@ -443,6 +445,43 @@ int main(int argc, char** argv) {
                        {"pages", pages},
                        {"expanded", expanded_json},
                        {"results", results_json}});
+    });
+
+    // GET /popular — the most viewed articles, for the home page.
+    svr.Get("/popular", [&](const httplib::Request&, httplib::Response& res) {
+        std::shared_lock index_lock(state.mu);
+        std::vector<dsa::DocMeta> docs;
+        docs.reserve(engine.stats()->doc_count);
+        for (std::uint32_t id = 0; id < engine.stats()->doc_count; ++id) {
+            const dsa::DocMeta m = engine.doc_meta(id);
+            // Uploads choose their own view count, so they are left out:
+            // otherwise anyone could put a document on the home page.
+            if (!(m.flags & dsa::kDocIngested)) docs.push_back(m);
+        }
+        // Only the top few need to be in order: O(N log k), not O(N log N).
+        const std::size_t k = std::min(kPopularCount, docs.size());
+        std::partial_sort(docs.begin(), docs.begin() + static_cast<std::ptrdiff_t>(k),
+                          docs.end(), [](const dsa::DocMeta& a, const dsa::DocMeta& b) {
+                              if (a.views != b.views) return a.views > b.views;
+                              return a.doc_id < b.doc_id;
+                          });
+
+        json results = json::array();
+        for (std::size_t i = 0; i < k; ++i) {
+            const dsa::DocMeta& m = docs[i];
+            const std::string text = engine.doc_text(m);
+            results.push_back(json{
+                {"doc_id", m.doc_id},
+                {"title", dsa::doc_title(text)},
+                {"snippet", dsa::make_snippet(text, {}, 240)},
+                {"score", m.score},
+                {"views", m.views},
+                {"timestamp", m.timestamp},
+                {"tags", json::array()},
+                {"source", m.src_flag == 1 ? "nust" : "gaming"},
+            });
+        }
+        send_json(res, 200, json{{"results", results}});
     });
 
     // GET /doc?id=<doc_id> — full text of one document, fetched on click so

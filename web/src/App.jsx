@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import DatasetInfo from './DatasetInfo.jsx';
 
 const API = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
@@ -42,7 +43,18 @@ function HighlightedSnippet({ text }) {
   });
 }
 
-function ResultDetails({ result, onBack, backButtonRef }) {
+// Splits text into words the same way the engine's tokenizer does (a-z, 0-9),
+// so only whole words are marked: "ring" never lights up inside "string".
+function HighlightedText({ text, terms }) {
+  return text.split(/([a-z0-9]+)/i).map((part, index) => {
+    const word = part.toLowerCase();
+    if (terms.exact.has(word)) return <mark key={index}>{part}</mark>;
+    if (terms.related.has(word)) return <mark key={index} className="related">{part}</mark>;
+    return part;
+  });
+}
+
+function ResultDetails({ result, terms, onBack, backButtonRef }) {
   const [article, setArticle] = useState(null);
   const [loadError, setLoadError] = useState('');
 
@@ -78,7 +90,7 @@ function ResultDetails({ result, onBack, backButtonRef }) {
       </div>
       <div className="detail-content">
         <div className="detail-eyebrow">GAMING Q&amp;A · SEARCH RESULT</div>
-        <h2>{result.title}</h2>
+        <h2><HighlightedText text={result.title} terms={terms} /></h2>
         <div className="detail-metadata" aria-label="Article metadata">
           <span><b>{result.score}</b> score</span>
           <span><b>{Number(result.views || 0).toLocaleString()}</b> views</span>
@@ -87,6 +99,7 @@ function ResultDetails({ result, onBack, backButtonRef }) {
         {result.tags?.length > 0 && <div className="tag-list detail-tags" aria-label="Tags">
           {result.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}
         </div>}
+        {terms.exact.size > 0 && <p className="highlight-key"><mark>your words</mark>{terms.related.size > 0 && <mark className="related">related words</mark>}</p>}
         {!article && !loadError && <p className="article-text muted-copy" role="status">Loading full article…</p>}
         {loadError && <section className="article-text">
           <h3>Preview only</h3>
@@ -95,11 +108,11 @@ function ResultDetails({ result, onBack, backButtonRef }) {
         </section>}
         {article && <section className="article-text">
           <h3>{article.ingested ? 'Document' : 'Question'}</h3>
-          <p className="article-snippet">{article.question}</p>
+          <p className="article-snippet"><HighlightedText text={article.question} terms={terms} /></p>
         </section>}
         {answers.map((answer, index) => <section className="article-text" key={index}>
           <h3>{answers.length === 1 ? 'Answer' : `Answer ${index + 1} of ${answers.length}`}</h3>
-          <p className="article-snippet">{answer}</p>
+          <p className="article-snippet"><HighlightedText text={answer} terms={terms} /></p>
         </section>)}
         {article && !article.ingested && answers.length === 0 && <p className="article-text muted-copy">This question has no answers in the archive.</p>}
       </div>
@@ -116,6 +129,8 @@ function App() {
   const [searchContext, setSearchContext] = useState(null);
   const [selectedResult, setSelectedResult] = useState(null);
   const [semantic, setSemantic] = useState(true);
+  const [view, setView] = useState('search');
+  const [popular, setPopular] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -155,6 +170,22 @@ function App() {
   useEffect(() => {
     if (selectedResult) detailBackButton.current?.focus();
   }, [selectedResult]);
+
+  // Home page filler. If it fails, the plain "start searching" message stays.
+  useEffect(() => {
+    fetch(`${API}/popular`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body) => setPopular(body?.results || []))
+      .catch(() => {});
+  }, []);
+
+  // Words to highlight in an opened article: what the user typed, plus the
+  // related words that semantic search added for this query.
+  const highlightTerms = useMemo(() => {
+    const exact = new Set(searchContext?.query.toLowerCase().match(/[a-z0-9]+/g) || []);
+    const related = new Set((data?.expanded || []).map(([, word]) => word));
+    return { exact, related };
+  }, [searchContext, data]);
 
   async function runSearch(nextPage = 1, text = query, useSemantic = semantic) {
     const cleanQuery = text.trim();
@@ -240,20 +271,25 @@ function App() {
     }
   }
 
-  const results = data?.results || [];
+  const showPopular = !data && !error && popular.length > 0;
+  const results = data?.results || (showPopular ? popular : []);
   const hasDetail = Boolean(selectedResult);
 
   return (
     <main className="app-shell">
       <header className="site-header">
-        <a className="brand" href="#top" aria-label="Arcade Archive home">
+        <a className="brand" href="#top" onClick={() => setView('search')} aria-label="Arcade Archive home">
           <span className="brand-mark" aria-hidden="true">◆</span>
           <span className="brand-name">Arcade Archive</span>
         </a>
-        <div className="header-meta"><span className="status-dot" /> GAMING KNOWLEDGE INDEX</div>
+        <nav className="site-nav" aria-label="Main">
+          {[['search', 'Search'], ['dataset', 'Dataset']].map(([id, label]) => <button key={id} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>{label}</button>)}
+        </nav>
         <button className="ingest-button" type="button" onClick={() => { setUploadOpen(true); setUploadMessage(''); }}><UploadIcon /> Add a document</button>
       </header>
 
+      {view === 'dataset' && <DatasetInfo />}
+      {view === 'search' && <>
       <section id="top" className="hero">
         <p className="eyebrow">GAMING Q&amp;A ARCHIVE</p>
         <h1>Find what you need<br /><span>to keep playing.</span></h1>
@@ -279,8 +315,9 @@ function App() {
       <section className="results-section" aria-live="polite">
         <div className="results-topline">
           <div>
-            <p className="section-label">{data ? 'SEARCH RESULTS' : 'EXPLORE'}</p>
+            <p className="section-label">{data ? 'SEARCH RESULTS' : showPopular ? 'POPULAR ARTICLES' : 'EXPLORE'}</p>
             {searchContext && <p className="context-line">Results for <strong>“{searchContext.query}”</strong></p>}
+            {showPopular && <p className="context-line">The most viewed questions in the archive</p>}
           </div>
           {data && <div className="result-count">{Number(data.total || 0).toLocaleString()} results <span>·</span> {data.took_ms} ms</div>}
         </div>
@@ -288,7 +325,7 @@ function App() {
         {error && <div className="notice error-notice" role="alert">{error}</div>}
         {data?.expanded?.length > 0 && <div className="expanded-note"><span className="spark" aria-hidden="true">✳</span><span>ALSO MATCHED</span>{[...new Set(data.expanded.flat())].map((term) => <span className="term-chip" key={term}>{term}</span>)}</div>}
         {busy && <div className="loading-state" role="status"><span className="spinner" />Searching the Gaming archive…</div>}
-        {!busy && data && results.length > 0 && <div className={`result-workspace ${hasDetail ? 'has-detail' : ''}`}>
+        {!busy && results.length > 0 && <div className={`result-workspace ${hasDetail ? 'has-detail' : ''}`}>
           <div className={`results-list ${hasDetail ? 'results-list-context' : ''}`} aria-label="Search results">
             {results.map((result) => <article className="result-card" key={result.doc_id}>
               <button
@@ -310,14 +347,15 @@ function App() {
               </button>
             </article>)}
           </div>
-          {selectedResult && <ResultDetails key={selectedResult.doc_id} result={selectedResult} onBack={closeDetails} backButtonRef={detailBackButton} />}
+          {selectedResult && <ResultDetails key={selectedResult.doc_id} result={selectedResult} terms={highlightTerms} onBack={closeDetails} backButtonRef={detailBackButton} />}
         </div>}
         {!busy && data && results.length === 0 && <div className="empty-state"><span aria-hidden="true">⌕</span><h2>No matches found.</h2><p>Try a different phrase or search for a game, character, or fix.</p></div>}
-        {!data && !busy && !error && <div className="empty-state initial-state"><span className="crosshair" aria-hidden="true">⌕</span><h2>Your next answer is out there.</h2><p>Search a game, a boss, a build, or a problem you can’t quite solve.</p></div>}
+        {!data && !busy && !error && !showPopular && <div className="empty-state initial-state"><span className="crosshair" aria-hidden="true">⌕</span><h2>Your next answer is out there.</h2><p>Search a game, a boss, a build, or a problem you can’t quite solve.</p></div>}
         {data && data.pages > 1 && <nav className="pagination" aria-label="Search result pages"><button type="button" disabled={page <= 1 || busy} onClick={() => runSearch(page - 1, searchContext?.query || query)}>← Previous</button><span>PAGE <b>{page}</b> OF {data.pages}</span><button type="button" disabled={page >= data.pages || busy} onClick={() => runSearch(page + 1, searchContext?.query || query)}>Next →</button></nav>}
       </section>
+      </>}
 
-      <footer className="site-footer"><a className="brand footer-brand" href="#top"><span className="brand-mark" aria-hidden="true">◆</span><span className="brand-name">Arcade Archive</span></a><span>GAMING Q&amp;A SEARCH</span><span>DSA SEARCH ENGINE <i>·</i> BUILT FOR PLAYERS</span></footer>
+      <footer className="site-footer"><a className="brand footer-brand" href="#top" onClick={() => setView('search')}><span className="brand-mark" aria-hidden="true">◆</span><span className="brand-name">Arcade Archive</span></a><span>GAMING Q&amp;A SEARCH</span><span>DSA SEARCH ENGINE <i>·</i> BUILT FOR PLAYERS</span></footer>
 
       {uploadOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setUploadOpen(false); }}><section className="upload-modal" role="dialog" aria-modal="true" aria-labelledby="upload-title">
         <div className="modal-header"><div><p className="eyebrow">CONTRIBUTE</p><h2 id="upload-title">Add to the archive.</h2></div><button className="modal-close" type="button" onClick={() => setUploadOpen(false)} aria-label="Close upload dialog">×</button></div>
