@@ -54,7 +54,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 | Full article view (`GET /doc`) | ✅ Dec 16 | Cross-lane (engine API + web): clicking a result shows the whole question and every answer. 603 docs checked against corpus.jsonl. Contract v0.3 |
 | Semantic search on/off switch | ✅ Dec 16 | Cross-lane (engine API + web): `/search` takes `semantic=0` to skip GloVe expansion; switch under the search box, on by default. Contract v0.5 |
 | Delta compaction (`compactor.*`) | ✅ Dec 16 | Cross-lane (engine): background merge of uploads into the barrels. Result is byte-identical to a full rebuild; 30/30 kill-during-compaction tests recovered; on 103K docs ~3 s in the background, ~0.2 s swap (laptop). Contract v0.4 |
-| NUST field-visit data in ETL (bonus) | ⬜ | if the data arrives |
+| NUST field-visit data in ETL (bonus) | ❌ dropped Dec 15 | field-visit dataset not available; project uses the gaming corpus only |
 
 ## Rafay — API, ingestion & UI (`engine/` api additions + `web/`)
 
