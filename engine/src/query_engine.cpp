@@ -92,12 +92,7 @@ std::vector<DocResult> intersect_and(std::vector<TermSeg>& terms) {
 Engine::Engine(const fs::path& index_dir) : dir_(index_dir) {
     lex_ = LexiconMap::load((dir_ / "lexicon.bin").string());
     monolithic_ = fs::exists(dir_ / "inverted.bin");
-    if (monolithic_) {
-        index_bytes_ = fs::file_size(dir_ / "inverted.bin");
-    } else {
-        for (const auto& f : fs::directory_iterator(dir_ / "barrels"))
-            index_bytes_ += f.file_size();
-    }
+    measure_barrels();
 
     // stats.bin (v0.2+): field-wise read — the on-disk record is 20 bytes
     // while the struct is padded in memory.
@@ -122,10 +117,37 @@ Engine::Engine(const fs::path& index_dir) : dir_(index_dir) {
     }
 }
 
-fs::path Engine::segment_file(const LexiconEntry& e) const {
+void Engine::measure_barrels() {
+    if (monolithic_) {
+        barrel_count_ = 1;
+        index_bytes_ = fs::file_size(dir_ / "inverted.bin");
+        return;
+    }
+    barrel_count_ = 0;
+    index_bytes_ = 0;
+    for (const auto& f : fs::directory_iterator(dir_ / "barrels")) {
+        ++barrel_count_;
+        index_bytes_ += f.file_size();
+    }
+}
+
+void Engine::apply_update(IndexUpdate update) {
+    // Entries are addressed by word_id, so existing words need no lookups.
+    for (auto& [word, entry] : lex_.by_word) entry = update.entries[entry.word_id];
+    for (std::string& w : update.new_words) {
+        const LexiconEntry& e = update.entries[lex_.by_word.size()];
+        lex_.by_word.emplace(std::move(w), e);
+    }
+    lex_.word_count = static_cast<std::uint32_t>(lex_.by_word.size());
+    metas_.insert(metas_.end(), update.metas.begin(), update.metas.end());
+    stats_ = update.stats;
+    measure_barrels();
+}
+
+fs::path Engine::barrel_path(std::uint32_t barrel) const {
     if (monolithic_) return dir_ / "inverted.bin";
     char name[48];
-    std::snprintf(name, sizeof(name), "barrel_%03u.bin", e.barrel);
+    std::snprintf(name, sizeof(name), "barrel_%03u.bin", barrel);
     return dir_ / "barrels" / name;
 }
 
@@ -143,7 +165,8 @@ std::string Engine::doc_text(const DocMeta& m) const {
 }
 
 QueryReport Engine::query(const std::vector<std::string>& hard_terms,
-                          const std::vector<std::string>& soft_terms) {
+                          const std::vector<std::string>& soft_terms,
+                          bool expand) {
     QueryReport rep;
     rep.index_bytes = index_bytes_;
 
@@ -151,7 +174,7 @@ QueryReport Engine::query(const std::vector<std::string>& hard_terms,
     // up to kMaxExpansions neighbours, unioned in as soft terms. Pairs go
     // to QueryReport::expanded for Contract 3's `expanded` field.
     std::vector<std::string> soft_all = soft_terms;
-    if (glove_ != nullptr && has_stats_) {
+    if (expand && glove_ != nullptr && has_stats_) {
         std::unordered_set<std::string> taken(hard_terms.begin(),
                                               hard_terms.end());
         taken.insert(soft_terms.begin(), soft_terms.end());
@@ -175,7 +198,7 @@ QueryReport Engine::query(const std::vector<std::string>& hard_terms,
             auto it = lex_.by_word.find(w);
             if (it == lex_.by_word.end()) { rep.missing.push_back(w); continue; }
             TermSeg seg{w, it->second, {}, 0.0};
-            fs::path file = segment_file(seg.entry);
+            fs::path file = barrel_path(seg.entry.barrel);
             const auto t0 = Clock::now();
             seg.postings = read_segment(file, seg.entry.offset, seg.entry.seg_len);
             seg.read_ms = std::chrono::duration<double, std::milli>(

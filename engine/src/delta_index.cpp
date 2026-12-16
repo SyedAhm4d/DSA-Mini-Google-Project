@@ -5,8 +5,8 @@
 #include <algorithm>
 #include <ctime>
 #include <fstream>
+#include <stdexcept>
 
-#include "json.hpp"
 #include "tokenizer.hpp"
 
 namespace dsa {
@@ -31,7 +31,20 @@ std::unordered_map<std::string, std::uint32_t> count_terms(
     return tf_map;
 }
 
+// Uploaded text may contain invalid UTF-8; replace it instead of throwing.
+std::string to_line(const nlohmann::json& j) {
+    return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
 }  // namespace
+
+nlohmann::json delta_record(const DeltaDoc& d) {
+    return nlohmann::json{
+        {"doc_id", d.doc_id},       {"title", d.title}, {"body", d.body},
+        {"tags", d.tags},           {"score", d.score}, {"views", d.views},
+        {"timestamp", d.timestamp}, {"src_flag", d.src_flag},
+    };
+}
 
 DeltaIndex::DeltaIndex(std::uint32_t base_doc_count,
                        std::filesystem::path log_path)
@@ -57,9 +70,13 @@ std::size_t DeltaIndex::load_persisted() {
     std::ifstream in(log_path_);
     if (!in) return 0;
 
-    std::size_t loaded = 0;
+    // Two uploads at the same moment may be logged out of order, so restore
+    // doc_id order. Records without an id (older logs) keep their file order.
+    std::vector<std::pair<std::uint32_t, DeltaDoc>> pending;
+    std::vector<std::string> old_lines;
     std::string line;
     while (std::getline(in, line)) {
+        old_lines.push_back(line);
         if (line.empty()) continue;
         nlohmann::json j;
         try {
@@ -68,6 +85,10 @@ std::size_t DeltaIndex::load_persisted() {
             continue;
         }
         if (!j.is_object()) continue;
+
+        const auto next = static_cast<std::uint32_t>(base_doc_count_ + pending.size());
+        const std::uint32_t logged_id = j.value("doc_id", next);
+        if (logged_id < base_doc_count_) continue;  // already compacted
 
         DeltaDoc d;
         d.title = j.value("title", std::string{});
@@ -84,11 +105,74 @@ std::size_t DeltaIndex::load_persisted() {
         d.timestamp = j.value("timestamp", std::uint32_t{0});
         d.src_flag = j.value("src_flag", std::uint8_t{0});
 
-        const auto tf_map = count_terms(d.title, d.body, d.doc_len);
-        index_in_memory(std::move(d), tf_map);
-        ++loaded;
+        pending.emplace_back(logged_id, std::move(d));
     }
-    return loaded;
+    in.close();
+    std::stable_sort(pending.begin(), pending.end(),
+                     [](const auto& a, const auto& b) { return a.first < b.first; });
+
+    std::vector<std::string> lines;
+    for (auto& [logged_id, d] : pending) {
+        const auto tf_map = count_terms(d.title, d.body, d.doc_len);
+        d.doc_id = next_doc_id_;  // the id index_in_memory is about to assign
+        lines.push_back(to_line(delta_record(d)));
+        index_in_memory(std::move(d), tf_map);
+    }
+    // Every record must carry its final id, or a later restart could not tell
+    // compacted documents from pending ones.
+    if (lines != old_lines) rewrite_log(lines);
+    return pending.size();
+}
+
+// Replaces the log in one step, so a crash leaves the old or the new version.
+void DeltaIndex::rewrite_log(const std::vector<std::string>& lines) {
+    const std::filesystem::path tmp = std::filesystem::path(log_path_).concat(".tmp");
+    std::ofstream out(tmp, std::ios::trunc);
+    for (const std::string& l : lines) out << l << '\n';
+    out.close();
+    if (!out) throw std::runtime_error("cannot rewrite " + log_path_.string());
+    std::filesystem::rename(tmp, log_path_);
+}
+
+std::size_t DeltaIndex::doc_count() const {
+    std::shared_lock lock(mu_);
+    return docs_.size();
+}
+
+std::vector<DeltaDoc> DeltaIndex::snapshot() const {
+    std::shared_lock lock(mu_);
+    return docs_;
+}
+
+void DeltaIndex::drop_compacted(std::size_t n) {
+    std::unique_lock lock(mu_);
+    docs_.erase(docs_.begin(), docs_.begin() + static_cast<std::ptrdiff_t>(n));
+    base_doc_count_ += static_cast<std::uint32_t>(n);
+    for (auto it = postings_.begin(); it != postings_.end();) {
+        std::erase_if(it->second, [this](const DeltaPosting& p) {
+            return p.doc_id < base_doc_count_;
+        });
+        it = it->second.empty() ? postings_.erase(it) : std::next(it);
+    }
+}
+
+void DeltaIndex::trim_log() {
+    if (log_path_.empty()) return;
+    std::uint32_t base = 0;
+    {
+        std::shared_lock lock(mu_);
+        base = base_doc_count_;
+    }
+    std::lock_guard<std::mutex> disk_lock(disk_mu_);  // no append meanwhile
+    std::ifstream in(log_path_);
+    std::vector<std::string> keep;
+    std::string line;
+    while (std::getline(in, line)) {
+        const auto j = nlohmann::json::parse(line, nullptr, false);
+        if (j.is_object() && j.value("doc_id", base) >= base) keep.push_back(line);
+    }
+    in.close();
+    rewrite_log(keep);
 }
 
 std::vector<std::string> DeltaIndex::suggest(const std::string& prefix,
@@ -137,25 +221,20 @@ std::uint32_t DeltaIndex::ingest(IngestDoc doc) {
     // Snapshot metadata for persistence before moving d into memory.
     nlohmann::json record;
     if (!log_path_.empty()) {
-        record = nlohmann::json{
-            {"title", d.title},
-            {"body", d.body},
-            {"tags", d.tags},
-            {"score", d.score},
-            {"views", d.views},
-            {"timestamp", d.timestamp},
-            {"src_flag", d.src_flag},
-        };
+        record = delta_record(d);
     }
 
     const std::uint32_t assigned_id = index_in_memory(std::move(d), tf_map);
+
+    // The id lets a restart recognise documents that were compacted since.
+    if (!log_path_.empty()) record["doc_id"] = assigned_id;
 
     // Persist outside mu_ under disk_mu_ so queries never wait on disk I/O.
     if (!log_path_.empty()) {
         std::lock_guard<std::mutex> disk_lock(disk_mu_);
         std::ofstream out(log_path_, std::ios::app);
         if (out) {
-            out << record.dump() << '\n';
+            out << to_line(record) << '\n';
         }
     }
 

@@ -13,10 +13,10 @@ npm install
 npm run dev
 ```
 
-Vite proxies `/search`, `/autocomplete`, and `/ingest` to the local API. Open the
+Vite proxies `/search`, `/autocomplete`, `/doc`, and `/ingest` to the local API. Open the
 URL printed by Vite (normally `http://localhost:5173`). The UI currently includes
 30 ms autocomplete, Gaming-only search, paginated result cards, a selected-result
-preview panel, semantic expansion terms, and manual / JSON / plain-text ingestion.
+full-article panel, semantic expansion terms, and manual / JSON / plain-text ingestion.
 
 ## Static deployment
 
@@ -37,12 +37,11 @@ environment. The public API origin is still required; do not put secrets in
 - `GET /autocomplete?q=...`: renders up to five suggestions after a 30 ms debounce.
 - `GET /search?q=...&page=...&src=gaming`: the UI always requests the Gaming source,
   reads Contract 3 result fields, highlights only `<mark>` segments, and displays
-  paging and expansion data.
+  paging and expansion data. The "Semantic search" switch sends `semantic=1` or
+  `semantic=0` and repeats the current search when flipped.
 - Selecting a result opens its detail panel while retaining the current result
-  context. Contract 3 currently returns only a 240-character snippet, so the panel
-  cannot show the full article. The indexed body may merge question and answer text
-  without preserving their boundaries; the UI does not guess an answer split. Full
-  article detail requires a team-approved Contract 3 API change.
+  context. The panel calls `GET /doc?id=...` and shows the complete question and
+  every answer. If that request fails, it falls back to the search snippet.
 - `POST /ingest`: JSON for the manual form, `text/plain` for `.txt`, and multipart
   form data for uploaded `.json` files.
 

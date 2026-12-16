@@ -50,6 +50,16 @@ g++ -std=c++20 -Wall -Wextra -O3 -Iinclude -Ithird_party \
     -o query src/query_main.cpp src/tokenizer.cpp src/lexicon.cpp src/index_files.cpp
 ```
 
+The API server (add `-pthread` on Linux, `-lws2_32` on Windows):
+
+```bash
+g++ -std=c++20 -Wall -Wextra -O3 -Iinclude -Ithird_party -pthread -o server \
+    src/server_main.cpp src/compactor.cpp src/delta_index.cpp src/ingest_parser.cpp \
+    src/query_engine.cpp src/snippets.cpp src/trie.cpp src/ranker.cpp src/glove.cpp \
+    src/tokenizer.cpp src/lexicon.cpp src/index_files.cpp
+./server ../data/index --port 18080 --compact-secs 30   # short interval for a demo
+```
+
 (If App Control is later relaxed — e.g., Visual Studio dev tools get whitelisted —
 the Windows build path above applies unchanged.)
 

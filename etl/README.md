@@ -7,8 +7,8 @@ the clean artifacts the indexer consumes.
 
 | Script                    | Input                          | Output                                |
 |---------------------------|--------------------------------|---------------------------------------|
-| `src/build_corpus.py`     | `data/raw/Posts.xml` (+ NUST)  | `data/processed/corpus.jsonl`         |
-| `src/pack_glove.py`       | `data/raw/glove.6B.50d.txt`    | `data/processed/glove_50d.bin` + `.vocab` |
+| `src/build_corpus.py`     | `data/raw/gaming.stackexchange.com/Posts.xml` | `data/processed/corpus.jsonl` |
+| `src/pack_glove.py`       | `data/raw/glove.6B.50d.txt`    | `data/index/glove_50d.bin` + `.vocab` |
 | `src/verify_corpus.py`    | `data/processed/corpus.jsonl`  | stats: doc count, median words (≥100) |
 
 ## Rules

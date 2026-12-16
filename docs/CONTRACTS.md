@@ -1,6 +1,7 @@
 # CONTRACTS.md — interface source of truth
 
-**Status: v0.2 — adds `stats.bin` (§2g), Dec 5.**
+**Status: v0.5 — adds `semantic` to `/search` (Contract 3). v0.3 adds `GET /doc` (Contract 3); v0.4 adds compaction (§2h) and the
+`flags` byte in docs_meta (§2d), Dec 16. Existing indexes stay valid, no reindex needed.**
 
 This file defines the three boundaries between our layers. If it's not written here,
 it doesn't exist. Change a contract → update this file in the **same commit**, bump
@@ -18,14 +19,15 @@ written to `data/processed/corpus.jsonl`.
 | `doc_id`    | int or absent  | If absent, indexer assigns next sequential id starting at 0   |
 | `source`    | string         | `"gaming"` (Stack Exchange Arqade) or `"nust"` (field visit) |
 | `title`     | string         | Question title; for NUST docs the document title             |
-| `body`      | string         | HTML-stripped plain text (question + merged answers)          |
+| `body`      | string         | HTML-stripped plain text: question, then answers, joined by `\n\n` |
 | `timestamp` | int            | Unix epoch seconds (UTC) — CreationDate                      |
 | `score`     | int            | Net post score (may be negative)                              |
 | `views`     | int ≥ 0        | ViewCount                                                    |
 | `tags`      | array<string>  | Lowercased tag list, may be empty                             |
 
 Guarantees the ETL must uphold: no duplicate `doc_id`s, `body` non-empty,
-median body ≥ 100 words across the file.
+median body ≥ 100 words across the file. `\n\n` appears in `body` only between
+posts, never inside one (`GET /doc` relies on this to separate the answers).
 
 > Proposal note: `popularity` (min-max log-normalized per source, [0,1]) is computed
 > by the **indexer** from `score`+`views`, and `category` maps to `tags` for NUST —
@@ -93,11 +95,12 @@ Flat array of **32-byte** structs, index `i` = `doc_id` `i` (byte offset = `12 +
 | 20  | `timestamp`  | u32  | epoch seconds                          |
 | 24  | `doc_len`    | u32  | token count (for BM25 length norm)     |
 | 28  | `src_flag`   | u8   | 0 = gaming, 1 = nust                   |
-| 29  | `_pad`       | u8×3 | zero — reserved                        |
+| 29  | `flags`      | u8   | bit 0 = uploaded via `/ingest`, then compacted *(v0.4; was padding, always 0)* |
+| 30  | `_pad`       | u8×2 | zero — reserved                        |
 
 ### 2e. `data/index/docs_text.bin`
 Raw UTF-8 `title\nbody` bytes appended in `doc_id` order; `payload_count` = # docs.
-Located via `text_off`/`text_len` from docs_meta. Only read for top-10 snippets.
+Located via `text_off`/`text_len` from docs_meta. Only read for top-10 snippets and `GET /doc`.
 
 ### 2f. `data/index/glove_50d.bin` (output of `etl/src/pack_glove.py`)
 `payload_count` = vocab size V (400,000). Layout: `dim: u32` immediately after header
@@ -117,6 +120,24 @@ Corpus-wide statistics for ranking, written by the indexer at index time.
 Required by the BM25 ranker. Absent in indexes built before v0.2 —
 readers should treat a missing file as "reindex needed", not crash.
 
+### 2h. Live uploads and compaction *(added v0.4)*
+
+| File | Purpose |
+|---|---|
+| `delta_docs.jsonl` | Uploads not yet compacted, one JSON object per line. Each record has a `doc_id`; a record whose `doc_id` is below the index's `doc_count` is already compacted and is skipped at startup. |
+| `ingested_docs.jsonl` | Every compacted upload (same record format). Keeps the tags, which docs_meta has no room for. |
+| `compaction.journal` | Compaction in progress: old sizes of the append-only files. Found at startup → undo. |
+| `compaction.commit` | The journal after its atomic rename = committed. Found at startup → finish. |
+| `*.new` | Rewritten barrels, lexicon and stats waiting to replace the originals. |
+
+Compaction appends uploads to docs_text / docs_meta / forward, rewrites the affected
+barrels, and leaves the index files identical to a full rebuild (apart from `flags`).
+It runs when 500 uploads are waiting or after 10 minutes
+(`server --compact-docs N --compact-secs S`).
+
+**A full reindex from `corpus.jsonl` does not contain the uploads.** Keep
+`ingested_docs.jsonl` and upload its documents again afterwards.
+
 ---
 
 ## Contract 3 — REST API (C++ engine → React)
@@ -126,7 +147,7 @@ JSON everywhere (`nlohmann/json`). Base URL `http://localhost:18080` during dev.
 ### `GET /autocomplete?q=<prefix>`
 → `200 { "suggestions": ["dark souls", "dark souls 3"] }` — ≤ 5 strings, < 100 ms.
 
-### `GET /search?q=<query>&page=<n>&src=all|gaming|nust`
+### `GET /search?q=<query>&page=<n>&src=all|gaming|nust&semantic=1|0`
 → `200`
 ```json
 {
@@ -141,6 +162,19 @@ JSON everywhere (`nlohmann/json`). Base URL `http://localhost:18080` during dev.
 ```
 10 results per page. `snippet` uses `<mark>` for highlights (React escapes everything
 else). `expanded` lists GloVe neighbor terms actually used (may be `[]`).
+
+`semantic` *(added v0.5)*: optional, default `1`. `0` turns GloVe expansion off, so only
+documents containing every query word match and `expanded` is `[]`. Any other value →
+`400 {"error":"bad semantic flag"}`.
+
+### `GET /doc?id=<doc_id>` *(added v0.3)*
+Full, untruncated text of one document; the UI calls it when a result is opened.
+→ `200 { "doc_id": 512, "title": "…", "question": "…", "answers": ["…", "…"], "ingested": false }`
+
+`answers` is in post order and is `[]` for unanswered questions. Documents added via
+`/ingest` have `"ingested": true`, their whole body in `question`, and `answers: []`.
+Missing or non-numeric `id` → `400 {"error":"bad id"}`; unknown `id` →
+`404 {"error":"document not found"}`.
 
 ### `POST /ingest` — three accepted forms
 - `application/json` body: `{ "title": str, "body": str, "tags": [str]?, "score": int?, "views": int?, "source": "nust"|"gaming"? }`

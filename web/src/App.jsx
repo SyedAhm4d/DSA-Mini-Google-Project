@@ -43,7 +43,30 @@ function HighlightedSnippet({ text }) {
 }
 
 function ResultDetails({ result, onBack, backButtonRef }) {
-  const snippet = result.snippet || '';
+  const [article, setArticle] = useState(null);
+  const [loadError, setLoadError] = useState('');
+
+  // Search results carry only a snippet, so fetch the full text on open.
+  // The abort stops a slow old response from replacing a newer article.
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadArticle() {
+      setArticle(null);
+      setLoadError('');
+      try {
+        const response = await fetch(`${API}/doc?id=${result.doc_id}`, { signal: controller.signal });
+        const body = await readJsonSafe(response);
+        if (!response.ok || !body) throw new Error(body?.error || `HTTP ${response.status}`);
+        setArticle(body);
+      } catch (err) {
+        if (err.name !== 'AbortError') setLoadError(err.message);
+      }
+    }
+    loadArticle();
+    return () => controller.abort();
+  }, [result.doc_id]);
+
+  const answers = article?.answers || [];
 
   return (
     <aside className="detail-panel" aria-label="Selected search result">
@@ -64,13 +87,21 @@ function ResultDetails({ result, onBack, backButtonRef }) {
         {result.tags?.length > 0 && <div className="tag-list detail-tags" aria-label="Tags">
           {result.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}
         </div>}
-        <section className="article-text" aria-labelledby="article-text-title">
-          <h3 id="article-text-title">Available search text</h3>
-          {snippet ? <p className="article-snippet"><HighlightedSnippet text={snippet} /></p> : <p className="muted-copy">No text preview was included for this result.</p>}
-        </section>
-        <p className="detail-limitation" role="note">
-          The current search response includes only a short snippet, not the full article. The indexed body can merge question and answer text without preserving their boundaries, so this preview does not label a separate answer.
-        </p>
+        {!article && !loadError && <p className="article-text muted-copy" role="status">Loading full article…</p>}
+        {loadError && <section className="article-text">
+          <h3>Preview only</h3>
+          <p className="article-snippet"><HighlightedSnippet text={result.snippet || ''} /></p>
+          <p className="detail-limitation" role="alert">The full article could not be loaded ({loadError}).</p>
+        </section>}
+        {article && <section className="article-text">
+          <h3>{article.ingested ? 'Document' : 'Question'}</h3>
+          <p className="article-snippet">{article.question}</p>
+        </section>}
+        {answers.map((answer, index) => <section className="article-text" key={index}>
+          <h3>{answers.length === 1 ? 'Answer' : `Answer ${index + 1} of ${answers.length}`}</h3>
+          <p className="article-snippet">{answer}</p>
+        </section>)}
+        {article && !article.ingested && answers.length === 0 && <p className="article-text muted-copy">This question has no answers in the archive.</p>}
       </div>
     </aside>
   );
@@ -84,6 +115,7 @@ function App() {
   const [data, setData] = useState(null);
   const [searchContext, setSearchContext] = useState(null);
   const [selectedResult, setSelectedResult] = useState(null);
+  const [semantic, setSemantic] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -124,7 +156,7 @@ function App() {
     if (selectedResult) detailBackButton.current?.focus();
   }, [selectedResult]);
 
-  async function runSearch(nextPage = 1, text = query) {
+  async function runSearch(nextPage = 1, text = query, useSemantic = semantic) {
     const cleanQuery = text.trim();
     if (!cleanQuery) {
       setError('Enter a search phrase to get started.');
@@ -137,7 +169,7 @@ function App() {
     setBusy(true);
     setError('');
     try {
-      const params = new URLSearchParams({ q: cleanQuery, page: String(nextPage), src: 'gaming' });
+      const params = new URLSearchParams({ q: cleanQuery, page: String(nextPage), src: 'gaming', semantic: useSemantic ? '1' : '0' });
       const response = await fetch(`${API}/search?${params}`);
       const result = await readJsonSafe(response);
       if (!response.ok) throw new Error(result?.error || `Search engine returned HTTP ${response.status}.`);
@@ -153,6 +185,14 @@ function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  // The new value is passed on directly: `semantic` itself only changes on the
+  // next render, so runSearch would still see the old one.
+  function toggleSemantic() {
+    const next = !semantic;
+    setSemantic(next);
+    if (searchContext) runSearch(1, searchContext.query, next);
   }
 
   function closeDetails() {
@@ -226,6 +266,13 @@ function App() {
           <button className="search-submit" type="submit" disabled={busy}>{busy ? 'Searching…' : 'Search'} <span aria-hidden="true">↗</span></button>
           {showSuggestions && suggestions.length > 0 && <ul className="suggestions" aria-label="Search suggestions">{suggestions.map((suggestion) => <li key={suggestion}><button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => runSearch(1, suggestion)}><SearchIcon />{suggestion}<span aria-hidden="true">↗</span></button></li>)}</ul>}
         </form>
+        <div className="semantic-row">
+          <button type="button" role="switch" aria-checked={semantic} aria-describedby="semantic-hint" className="semantic-switch" disabled={busy} onClick={toggleSemantic}>
+            <span className="switch-track" aria-hidden="true"><span className="switch-thumb" /></span>
+            Semantic search
+          </button>
+          <span id="semantic-hint" className="semantic-hint">{semantic ? 'Also finds words with similar meanings' : 'Only results with every word you type'}</span>
+        </div>
         <div className="search-foot"><span>TRY</span><button type="button" onClick={() => { setQuery('dark souls boss'); runSearch(1, 'dark souls boss'); }}>dark souls boss</button><span className="separator">·</span><button type="button" onClick={() => { setQuery('elden ring build'); runSearch(1, 'elden ring build'); }}>elden ring build</button><span className="separator">·</span><button type="button" onClick={() => { setQuery('controller settings'); runSearch(1, 'controller settings'); }}>controller settings</button></div>
       </section>
 
@@ -263,7 +310,7 @@ function App() {
               </button>
             </article>)}
           </div>
-          {selectedResult && <ResultDetails result={selectedResult} onBack={closeDetails} backButtonRef={detailBackButton} />}
+          {selectedResult && <ResultDetails key={selectedResult.doc_id} result={selectedResult} onBack={closeDetails} backButtonRef={detailBackButton} />}
         </div>}
         {!busy && data && results.length === 0 && <div className="empty-state"><span aria-hidden="true">⌕</span><h2>No matches found.</h2><p>Try a different phrase or search for a game, character, or fix.</p></div>}
         {!data && !busy && !error && <div className="empty-state initial-state"><span className="crosshair" aria-hidden="true">⌕</span><h2>Your next answer is out there.</h2><p>Search a game, a boss, a build, or a problem you can’t quite solve.</p></div>}
