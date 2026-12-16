@@ -6,7 +6,7 @@
 //
 // Routes:
 //   GET  /autocomplete?q=<prefix>
-//   GET  /search?q=<query>&page=<n>&src=all|gaming|nust
+//   GET  /search?q=<query>&page=<n>&src=all|gaming|nust&semantic=1|0
 //   GET  /doc?id=<doc_id>
 //   POST /ingest   (application/json | text/plain | multipart/form-data)
 
@@ -296,7 +296,7 @@ int main(int argc, char** argv) {
         send_json(res, 200, json{{"suggestions", suggestions}});
     });
 
-    // GET /search?q=<query>&page=<n>&src=all|gaming|nust
+    // GET /search?q=<query>&page=<n>&src=all|gaming|nust&semantic=1|0
     svr.Get("/search", [&](const httplib::Request& req,
                            httplib::Response& res) {
         using clock = std::chrono::steady_clock;
@@ -314,6 +314,14 @@ int main(int argc, char** argv) {
                                     : std::string("all");
         if (src != "all" && src != "gaming" && src != "nust") {
             send_json(res, 400, json{{"error", "bad src filter"}});
+            return;
+        }
+
+        // Semantic search (GloVe expansion) is on unless the user turns it off.
+        const std::string semantic =
+            req.has_param("semantic") ? req.get_param_value("semantic") : "1";
+        if (semantic != "0" && semantic != "1") {
+            send_json(res, 400, json{{"error", "bad semantic flag"}});
             return;
         }
 
@@ -342,7 +350,7 @@ int main(int argc, char** argv) {
         const std::uint32_t base_docs = engine.stats()->doc_count;
 
         // Combine on-disk barrel results + in-memory delta results.
-        dsa::QueryReport report = engine.query(terms);
+        dsa::QueryReport report = engine.query(terms, {}, semantic == "1");
         std::vector<dsa::DocResult> candidates = std::move(report.docs);
         std::vector<dsa::DocResult> delta_hits = delta.query_and(terms);
         candidates.insert(candidates.end(), delta_hits.begin(), delta_hits.end());

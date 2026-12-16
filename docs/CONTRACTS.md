@@ -1,6 +1,6 @@
 # CONTRACTS.md — interface source of truth
 
-**Status: v0.4 — v0.3 adds `GET /doc` (Contract 3); v0.4 adds compaction (§2h) and the
+**Status: v0.5 — adds `semantic` to `/search` (Contract 3). v0.3 adds `GET /doc` (Contract 3); v0.4 adds compaction (§2h) and the
 `flags` byte in docs_meta (§2d), Dec 16. Existing indexes stay valid, no reindex needed.**
 
 This file defines the three boundaries between our layers. If it's not written here,
@@ -147,7 +147,7 @@ JSON everywhere (`nlohmann/json`). Base URL `http://localhost:18080` during dev.
 ### `GET /autocomplete?q=<prefix>`
 → `200 { "suggestions": ["dark souls", "dark souls 3"] }` — ≤ 5 strings, < 100 ms.
 
-### `GET /search?q=<query>&page=<n>&src=all|gaming|nust`
+### `GET /search?q=<query>&page=<n>&src=all|gaming|nust&semantic=1|0`
 → `200`
 ```json
 {
@@ -162,6 +162,10 @@ JSON everywhere (`nlohmann/json`). Base URL `http://localhost:18080` during dev.
 ```
 10 results per page. `snippet` uses `<mark>` for highlights (React escapes everything
 else). `expanded` lists GloVe neighbor terms actually used (may be `[]`).
+
+`semantic` *(added v0.5)*: optional, default `1`. `0` turns GloVe expansion off, so only
+documents containing every query word match and `expanded` is `[]`. Any other value →
+`400 {"error":"bad semantic flag"}`.
 
 ### `GET /doc?id=<doc_id>` *(added v0.3)*
 Full, untruncated text of one document; the UI calls it when a result is opened.

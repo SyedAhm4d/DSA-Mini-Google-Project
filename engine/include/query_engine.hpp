@@ -71,8 +71,10 @@ public:
     // soft terms: optional union — they add candidates marked hard=false
     // and boost tf_sum on docs that already qualify via hard terms.
     // A query with only soft terms is a plain OR.
+    // expand = false skips the GloVe expansion for this query only.
     QueryReport query(const std::vector<std::string>& hard_terms,
-                      const std::vector<std::string>& soft_terms = {});
+                      const std::vector<std::string>& soft_terms = {},
+                      bool expand = true);
 
     // Presentation helpers for callers that render results (CLI now,
     // /search later). Thin wrappers over the Contract-2 readers.

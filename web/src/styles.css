@@ -63,6 +63,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .suggestions button { display: flex; width: 100%; align-items: center; gap: 12px; padding: 10px; border: 0; border-radius: 6px; background: transparent; color: #d3d3d4; text-align: left; font-size: 13px; }
 .suggestions button:hover, .suggestions button:focus-visible { background: var(--graphite); }
 .suggestions button > span { margin-left: auto; color: var(--smoke); }
+.semantic-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 16px; }
+.semantic-switch { display: inline-flex; align-items: center; gap: 9px; padding: 4px 0; border: 0; background: transparent; color: var(--mist); font-size: 12px; }
+.switch-track { flex: none; width: 34px; height: 20px; padding: 2px; border: 1px solid #55575a; border-radius: 10px; background: var(--graphite); transition: background .15s, border-color .15s; }
+.switch-thumb { display: block; width: 14px; height: 14px; border-radius: 50%; background: var(--ash); transition: transform .15s, background .15s; }
+.semantic-switch[aria-checked="true"] .switch-track { border-color: var(--coral); background: var(--coral); }
+.semantic-switch[aria-checked="true"] .switch-thumb { background: var(--white); transform: translateX(14px); }
+.semantic-hint { color: var(--ash); font-size: 11px; }
 .search-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 15px; color: var(--smoke); }
 .search-foot > span:first-child { font: 500 10px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .05em; }
 .search-foot button { padding: 2px 0; border: 0; background: transparent; color: var(--ash); font-size: 11px; }

@@ -115,6 +115,7 @@ function App() {
   const [data, setData] = useState(null);
   const [searchContext, setSearchContext] = useState(null);
   const [selectedResult, setSelectedResult] = useState(null);
+  const [semantic, setSemantic] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -155,7 +156,7 @@ function App() {
     if (selectedResult) detailBackButton.current?.focus();
   }, [selectedResult]);
 
-  async function runSearch(nextPage = 1, text = query) {
+  async function runSearch(nextPage = 1, text = query, useSemantic = semantic) {
     const cleanQuery = text.trim();
     if (!cleanQuery) {
       setError('Enter a search phrase to get started.');
@@ -168,7 +169,7 @@ function App() {
     setBusy(true);
     setError('');
     try {
-      const params = new URLSearchParams({ q: cleanQuery, page: String(nextPage), src: 'gaming' });
+      const params = new URLSearchParams({ q: cleanQuery, page: String(nextPage), src: 'gaming', semantic: useSemantic ? '1' : '0' });
       const response = await fetch(`${API}/search?${params}`);
       const result = await readJsonSafe(response);
       if (!response.ok) throw new Error(result?.error || `Search engine returned HTTP ${response.status}.`);
@@ -184,6 +185,14 @@ function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  // The new value is passed on directly: `semantic` itself only changes on the
+  // next render, so runSearch would still see the old one.
+  function toggleSemantic() {
+    const next = !semantic;
+    setSemantic(next);
+    if (searchContext) runSearch(1, searchContext.query, next);
   }
 
   function closeDetails() {
@@ -257,6 +266,13 @@ function App() {
           <button className="search-submit" type="submit" disabled={busy}>{busy ? 'Searching…' : 'Search'} <span aria-hidden="true">↗</span></button>
           {showSuggestions && suggestions.length > 0 && <ul className="suggestions" aria-label="Search suggestions">{suggestions.map((suggestion) => <li key={suggestion}><button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => runSearch(1, suggestion)}><SearchIcon />{suggestion}<span aria-hidden="true">↗</span></button></li>)}</ul>}
         </form>
+        <div className="semantic-row">
+          <button type="button" role="switch" aria-checked={semantic} aria-describedby="semantic-hint" className="semantic-switch" disabled={busy} onClick={toggleSemantic}>
+            <span className="switch-track" aria-hidden="true"><span className="switch-thumb" /></span>
+            Semantic search
+          </button>
+          <span id="semantic-hint" className="semantic-hint">{semantic ? 'Also finds words with similar meanings' : 'Only results with every word you type'}</span>
+        </div>
         <div className="search-foot"><span>TRY</span><button type="button" onClick={() => { setQuery('dark souls boss'); runSearch(1, 'dark souls boss'); }}>dark souls boss</button><span className="separator">·</span><button type="button" onClick={() => { setQuery('elden ring build'); runSearch(1, 'elden ring build'); }}>elden ring build</button><span className="separator">·</span><button type="button" onClick={() => { setQuery('controller settings'); runSearch(1, 'controller settings'); }}>controller settings</button></div>
       </section>
 

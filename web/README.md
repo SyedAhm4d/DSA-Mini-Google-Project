@@ -37,7 +37,8 @@ environment. The public API origin is still required; do not put secrets in
 - `GET /autocomplete?q=...`: renders up to five suggestions after a 30 ms debounce.
 - `GET /search?q=...&page=...&src=gaming`: the UI always requests the Gaming source,
   reads Contract 3 result fields, highlights only `<mark>` segments, and displays
-  paging and expansion data.
+  paging and expansion data. The "Semantic search" switch sends `semantic=1` or
+  `semantic=0` and repeats the current search when flipped.
 - Selecting a result opens its detail panel while retaining the current result
   context. The panel calls `GET /doc?id=...` and shows the complete question and
   every answer. If that request fails, it falls back to the search snippet.

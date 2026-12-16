@@ -165,7 +165,8 @@ std::string Engine::doc_text(const DocMeta& m) const {
 }
 
 QueryReport Engine::query(const std::vector<std::string>& hard_terms,
-                          const std::vector<std::string>& soft_terms) {
+                          const std::vector<std::string>& soft_terms,
+                          bool expand) {
     QueryReport rep;
     rep.index_bytes = index_bytes_;
 
@@ -173,7 +174,7 @@ QueryReport Engine::query(const std::vector<std::string>& hard_terms,
     // up to kMaxExpansions neighbours, unioned in as soft terms. Pairs go
     // to QueryReport::expanded for Contract 3's `expanded` field.
     std::vector<std::string> soft_all = soft_terms;
-    if (glove_ != nullptr && has_stats_) {
+    if (expand && glove_ != nullptr && has_stats_) {
         std::unordered_set<std::string> taken(hard_terms.begin(),
                                               hard_terms.end());
         taken.insert(soft_terms.begin(), soft_terms.end());
