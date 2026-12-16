@@ -57,7 +57,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · 📦 submitted
 
 | Item | Status | Notes |
 |---|---|---|
-| React frontend (`web/`) | ✅ Dec 15 | Raycast-inspired responsive UI; Gaming-only `/search`, keyboard-operable result cards, selected-result detail panel with available snippet and metadata, preserved query/page context, accessible loading/empty/error states; ingestion forms retained. `npm run build` and mocked browser interaction verified. Full article text requires a team-approved Contract 3 detail API; commit pending |
+| React frontend (`web/`) | 🟡 Dec 15 | UI redesign committed `ca41e3b`; Gaming-only `/search`, accessible result selection, and preview detail panel are in place. Complete labeled Q&A remains blocked: Contract 1/2 must retain question/answer boundaries and Contract 3 must expose full structured text, with Alisha/Ahmad/team agreement before changes. |
 | HTTP API (`server_main.cpp`, `httplib.h`) | ✅ Dec 7 | Built & verified `/autocomplete`, `/search`, `/ingest` against Contract 3 (`localhost:18080`); requires `stats.bin` ("reindex needed" on missing), overflow-safe pagination |
 | Delta index & ingest parser (`delta_index.*`, `ingest_parser.*`) | ✅ Dec 7 | In-memory delta postings + `std::shared_mutex` + deduplicated Trie updates + JSON/text/multipart parsing + append-only `delta_docs.jsonl` persistence (replayed on restart); barrel compaction pending |
 | Cloud backend deployment (Google Cloud) | ⬜ | Next goal: deploy C++ `server` + `data/index/` on Google Cloud (HTTPS), then set `VITE_API_BASE_URL` on Vercel and redeploy `web/` |
